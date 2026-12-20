@@ -30,10 +30,15 @@ source project (SRC) from these inputs:
      the 26.4 code where the same tokens exist (for example
      `new MinMaxBounds.Bounds<T>(...)` or `new HashMap<String, String>()`);
      imports are merged with the 26.4 imports;
-   - keeps real conflicts as standard markers inside the merged Java files;
    - rewrites two decompiled methods (`VecDeltaCodec.tryEncode(PositionPath)` and
      the uniform-binding loop in `GlCommandEncoder`) where Vineflower 1.12.0
-     leaves `SwitchBootstraps.typeSwitch` pseudo-syntax that javac rejects.
+     leaves `SwitchBootstraps.typeSwitch` pseudo-syntax that javac rejects;
+   - applies `tools/26.4-resolutions.zip` over the merged tree. It holds 209
+     resolved Java files: the 134 raw conflict files plus 75 other files with
+     26.4.1 API/Eaglercraft ports and javac generic-inference fixes. The port
+     fails if any conflict marker remains after this overlay. Eaglercraft file
+     deletions that conflict with a modified 26.4.1 file (the two telemetry
+     screens) are honored and listed separately in the report.
    It then exports a new 26.4 source-patch bundle and updates the patcher's
    pinned constants in `Main.java` and `PatchEngine.java`:
    client JAR size/SHA-1/SHA-256, `version.json` patterns, decompiled baseline
@@ -52,37 +57,45 @@ source project (SRC) from these inputs:
 Artifacts: `eaglercraft-26.4-src` (the SRC project, port report, 26.4 bundle,
 26.4 EPK files), `eaglercraft-26.4-compile-log` (the Gradle compile log) and,
 when produced, `eaglercraft-26.4-standalone`. The run summary lists up to 120
-conflicted files (the full list is in `port-report.json`), moved and dropped
-files, and a table of compile errors.
+raw conflicted files (all resolved by the overlay; full data in
+`port-report.json`), moved and dropped files, and a table of compile errors
+when the compile fails.
 
-## Current result (run on commit `dab801b`)
+## Current result (run on commit `fac7b8b`)
 
 - The job finishes green. The port step reports 348 clean merges, 178 files
-  identical to the 26.2 base, **136 conflicted files (278 conflict hunks)**,
-  90 auto-resolved type/import hunks, 8 moved files matched, 12 absent-in-26.4
-  files dropped (7 of them still referenced in the merged tree), and 2
-  baseline decompiler fixes.
+  identical to the 26.2 base, **134 raw merge-conflict files (278 conflict
+  hunks)**, 90 auto-resolved type/import hunks, 8 moved files matched, 12
+  absent-in-26.4 files dropped, 2 Eaglercraft deletions kept against 26.4.1
+  (the telemetry screens), and 2 baseline decompiler fixes.
+- The curated overlay applies 209 files: all 134 raw conflict files and 75
+  other files that needed 26.4.1 API or javac fixes. No conflict markers remain.
 - `create-dev` makes `project-26.4/`, resources are seeded, and the artifact is
   uploaded.
-- `:game:compileJava` resolves all 26.4.1 libraries, then `javac` fails on the
-  remaining conflict markers: 3,499 error lines in 134 files (down from 6,555
-  error lines in 171 files before auto-resolution and the decompiler fixes).
-  The run annotation shows the total error count and the first error per file;
-  the summary shows the conflict file list and a compile error table; the full
-  log is the `eaglercraft-26.4-compile-log` artifact.
+- `:game:compileJava` (`-PeaglerJavaRelease=25`) **passes** in CI. The compile
+  log artifact has no javac errors.
+- The standalone HTML build is now attempted because the Java compile passes.
+  It fails with exit code 1 (diagnostic step, `continue-on-error`). The run
+  annotations show the failure; the step log has the details. No standalone
+  artifact is produced yet.
 
 ## Limits
 
 - The 26.2 patcher only accepts the exact 26.2 client JAR and bundle. The
   workflow removes that pin gate by computing the 26.4.1 values, but the game
   changes between 26.2 and 26.4.1 are not zero: `port-report.json` lists every
-  file whose merge conflicted. Those files keep standard conflict markers and
-  must be fixed by hand. Dropped 26.2 classes that are still referenced (for
-  example `DynamicTexture`, `Crypt`, `GLX`, `GlslPreprocessor`,
-  `MultiplayerOptionsScreen`, and `ImprovedNoise`) need equivalent 26.4 code.
+  file whose raw merge conflicted. The curated overlay resolves them for the
+  pinned 26.2 and 26.4.1 inputs. If an input changes, the overlay and its 209
+  files must be reviewed and updated; the port fails if conflict markers remain.
+  Dropped 26.2 classes (for example `DynamicTexture`, `Crypt`, `GLX`,
+  `GlslPreprocessor`, `MultiplayerOptionsScreen`, and `ImprovedNoise`) were
+  adapted or removed in the overlay so they no longer block javac.
+- The Java compile passes, but the standalone HTML build still fails. Its
+  error is not yet diagnosed; TeaVM 0.13.1 compatibility with Java 25 class
+  files (the 26.4 libraries) is still unverified.
 - The HTML step also passes `-PeaglerJavaRelease=25` (through
   `ORG_GRADLE_PROJECT_eaglerJavaRelease`), so Gradle can resolve the 26.4
-  libraries there too. It is not yet checked whether the skeleton's TeaVM 0.13.1
+  libraries there too. It is not yet known whether the skeleton's TeaVM 0.13.1
   accepts Java 25 class files (class file version 69); the 26.2 skeleton was
   verified at release 24.
 - The 26.2 resource overlay is not used for 26.4 (it is pinned to the 26.2
