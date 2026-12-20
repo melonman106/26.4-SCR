@@ -270,9 +270,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: eaglercraft-26.4-compile-log
-          path: |
-            compile.log
-            html-build.log
+          path: compile.log
           retention-days: 14
           if-no-files-found: ignore
 
@@ -309,6 +307,15 @@ jobs:
             echo "::error title=Standalone HTML build failed::$(tail -c 1200 ../html-build.log | tr '\n' '|' | sed 's/%/%25/g')"
           fi
           exit "$rc"
+
+      - name: Upload HTML build log
+        if: always() && hashFiles('html-build.log') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: eaglercraft-26.4-html-log
+          path: html-build.log
+          retention-days: 14
+          if-no-files-found: ignore
 
       - name: Upload standalone HTML if it was produced
         if: always() && hashFiles('release-26.4/*') != ''

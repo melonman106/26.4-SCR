@@ -59,29 +59,35 @@ source project (SRC) from these inputs:
    builder and records its log as `html-build.log` with a failure annotation.
 
 Artifacts: `eaglercraft-26.4-src` (the SRC project, port report, 26.4 bundle,
-26.4 EPK files), `eaglercraft-26.4-compile-log` (the Gradle compile log and
-`html-build.log` when the HTML step runs) and, when produced,
-`eaglercraft-26.4-standalone`. The run summary lists up to 120 raw conflicted
-files (all resolved by the overlay; full data in `port-report.json`), moved and
-dropped files, and a table of compile errors when the compile fails.
+26.4 EPK files), `eaglercraft-26.4-compile-log` (the Gradle compile log),
+`eaglercraft-26.4-html-log` (the standalone HTML build log when that step
+runs) and, when produced, `eaglercraft-26.4-standalone`. The run summary lists
+up to 120 raw conflicted files (all resolved by the overlay; full data in
+`port-report.json`), moved and dropped files, and a table of compile errors
+when the compile fails.
 
-## Current result (run on commit `fac7b8b`)
+## Current result (run on commit `22bb2d2`)
 
-- The job finishes green. The port step reports 348 clean merges, 178 files
-  identical to the 26.2 base, **134 raw merge-conflict files (278 conflict
-  hunks)**, 90 auto-resolved type/import hunks, 8 moved files matched, 12
-  absent-in-26.4 files dropped, 2 Eaglercraft deletions kept against 26.4.1
-  (the telemetry screens), and 2 baseline decompiler fixes.
-- The curated overlay applies 209 files: all 134 raw conflict files and 75
-  other files that needed 26.4.1 API or javac fixes. No conflict markers remain.
+- The job reports success, and the Java compile is now a required step. The
+  port step reports 348 clean merges, 178 files identical to the 26.2 base,
+  **134 raw merge-conflict files (278 conflict hunks)**, 90 auto-resolved
+  type/import hunks, 8 moved files matched, 12 absent-in-26.4 files dropped,
+  2 Eaglercraft deletions kept against 26.4.1 (the telemetry screens), and 2
+  baseline decompiler fixes.
+- The curated overlay applies 209 files (113 `conflict-resolution`, 75
+  `javac-or-eaglercraft-fix`, and 21 `vanilla-26.4.1-revert` as marked in its
+  manifest; all 134 raw conflict files are included under one of the first
+  two/vanilla categories). All entries are validated by category and SHA-256.
+  No conflict markers remain.
 - `create-dev` makes `project-26.4/`, resources are seeded, and the artifact is
   uploaded.
-- `:game:compileJava` (`-PeaglerJavaRelease=25`) **passes** in CI. The compile
-  log artifact has no javac errors.
-- The standalone HTML build is now attempted because the Java compile passes.
-  It fails with exit code 1 (diagnostic step, `continue-on-error`). The run
-  annotations show the failure; the step log has the details. No standalone
-  artifact is produced yet.
+- `:game:compileJava` (`-PeaglerJavaRelease=25`) **passes** in CI as a required
+  step. The compile log artifact has no javac errors.
+- The standalone HTML build is attempted because the Java compile passes. It
+  fails with exit code 1 (diagnostic step, `continue-on-error`). The build now
+  reaches the TeaVM/platform sources and cannot find 26.4-moved classes there
+  (for example `GpuBuffer` and `IndexType` in `platform-teavm`
+  `WebGL2CommandEncoder.java`). No standalone artifact is produced yet.
 
 ## Limits
 
@@ -95,10 +101,12 @@ dropped files, and a table of compile errors when the compile fails.
   `GlslPreprocessor`, `MultiplayerOptionsScreen`, and `ImprovedNoise`) were
   adapted or removed in the overlay so they no longer block javac.
 - The Java compile passes and gates the job, but the standalone HTML build
-  still fails with exit code 1. The workflow records a failure annotation with
-  the tail of `html-build.log` and uploads that log with the compile log
-  artifact. The cause is not yet fixed. TeaVM 0.13.1 compatibility with Java 25
-  class files (the 26.4 libraries) is still unverified.
+  still fails with exit code 1 while compiling `platform-teavm` sources
+  (`WebGL2CommandEncoder.java` cannot find 26.4-moved classes such as
+  `GpuBuffer` and `IndexType`). The workflow records the tail of
+  `html-build.log` in a failure annotation and uploads the log as the
+  `eaglercraft-26.4-html-log` artifact. The `platform`/`platform-teavm` sources
+  must be ported to the 26.4 APIs to get a standalone client.
 - The overlay favors a compiling tree over preserving every Eaglercraft hunk.
   Its manifest marks 21 files as `vanilla-26.4.1-revert`: Eaglercraft changes
   there did not fit the 26.4.1 refactor and pure 26.4.1 code was used (for
