@@ -25,12 +25,27 @@ source project (SRC) from these inputs:
 4. Rebuilds the patcher CLI and runs `create-dev` against the 26.4.1 JAR and the
    new 26.4 bundle. The output is the 26.4 SRC in `project-26.4/`.
 5. Adds resources from the 26.4.1 JAR and the 26.4 EPK asset tree, and updates
-   `game/build.gradle.kts` library versions from the 26.4.1 version JSON.
-6. Runs `:game:compileJava` as a diagnostic. If it passes, it attempts a
-   standalone HTML build with the skeleton's own builder.
+   `game/build.gradle.kts` library versions from the official 26.4.1 launcher
+   version JSON on `piston-meta.mojang.com` (pinned by SHA-1). The small
+   `version.json` inside `client.jar` has no library list.
+6. Runs `:game:compileJava` with `-PeaglerJavaRelease=25` as a diagnostic (26.4
+   `authlib`/`datafixerupper` ship Java 25 class files; the skeleton defaults to
+   release 24 for TeaVM). If it passes, it attempts a standalone HTML build with
+   the skeleton's own builder.
 
 Artifacts: `eaglercraft-26.4-src` (the SRC project, port report, 26.4 bundle,
 26.4 EPK files) and, when produced, `eaglercraft-26.4-standalone`.
+
+## Current result (run on commit `756ba29`)
+
+- The job finishes green. The port step reports 305 clean merges, 178 files
+  identical to the 26.2 base, and **191 conflicted files (332 conflict hunks)**.
+- `create-dev` makes `project-26.4/`, resources are seeded, and the artifact is
+  uploaded.
+- `:game:compileJava` resolves all 26.4.1 libraries, then `javac` fails on the
+  conflict markers (for example `PoseStack.java:47`). The run annotation shows
+  the first error lines and the step summary shows the last 60 lines of
+  `compile.log`; the full log is in the artifact.
 
 ## Limits
 
@@ -39,6 +54,10 @@ Artifacts: `eaglercraft-26.4-src` (the SRC project, port report, 26.4 bundle,
   changes between 26.2 and 26.4.1 are not zero: `port-report.json` lists every
   file whose merge conflicted. Those files keep standard conflict markers and
   must be fixed by hand.
+- The skeleton's TeaVM targets still compile with `--release 24`, so the
+  standalone HTML build will also need the Java 25 library issue solved (for
+  example by building TeaVM from class files compiled at release 25 or updating
+  the TeaVM toolchain).
 - The 26.2 resource overlay is not used for 26.4 (it is pinned to the 26.2
   JAR). Resources come from the 26.4.1 client JAR plus the extracted 26.4 EPK.
 - The compile and HTML steps are diagnostic. A failed compile is expected if
