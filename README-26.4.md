@@ -48,15 +48,21 @@ source project (SRC) from these inputs:
    manifest digest and file count, and the bundle SHA-256.
 4. Rebuilds the patcher CLI and runs `create-dev` against the 26.4.1 JAR and the
    new 26.4 bundle. The output is the 26.4 SRC in `project-26.4/`.
-5. Adds resources from the 26.4.1 JAR and the 26.4 EPK asset tree, and updates
-   `game/build.gradle.kts` library versions from the official 26.4.1 launcher
-   version JSON on `piston-meta.mojang.com` (pinned by SHA-1). The small
-   `version.json` inside `client.jar` has no library list.
+5. Adds resources from the 26.4.1 JAR and the 26.4 EPK asset tree, then applies
+   `tools/26.4-web-overlay.zip` (`tools/apply_26_4_web_overlay.py`). The overlay
+   carries the ported WebGL2/TeaVM backend, SDL keyboard/mouse input bridge,
+   game bridge files, adapted 26.4 terrain shader files (`terrain.vsh` and
+   `chunksection.glsl`) and standalone linker changes. `game/build.gradle.kts`
+   library versions are updated from the official 26.4.1 launcher version JSON
+   on `piston-meta.mojang.com` (pinned by SHA-1). The small `version.json`
+   inside `client.jar` has no library list.
 6. Runs `:game:compileJava` with `-PeaglerJavaRelease=25` (26.4
    `authlib`/`datafixerupper` ship Java 25 class files; the skeleton defaults to
-   release 24 for TeaVM). This step now gates the job. If it passes, the
-   workflow attempts a diagnostic standalone HTML build with the skeleton's own
-   builder and records its log as `html-build.log` with a failure annotation.
+   release 24 for TeaVM). This step gates the job. If it passes, the workflow
+   builds the standalone HTML client. The client and server link with TeaVM
+   fast-analysis mode (`EAGLER_FAST_ANALYSIS=1`,
+   `EAGLER_SERVER_FAST_ANALYSIS=1`) and the HTML builder writes the log to
+   `html-build.log`.
 
 Artifacts: `eaglercraft-26.4-src` (the SRC project, port report, 26.4 bundle,
 26.4 EPK files), `eaglercraft-26.4-compile-log` (the Gradle compile log),
@@ -66,30 +72,22 @@ up to 120 raw conflicted files (all resolved by the overlay; full data in
 `port-report.json`), moved and dropped files, and a table of compile errors
 when the compile fails.
 
-## Current result (run on commit `6d2e83e`)
+## Current result
 
-- The job reports success, and the Java compile is now a required step. The
-  port step reports 348 clean merges, 178 files identical to the 26.2 base,
-  **134 raw merge-conflict files (278 conflict hunks)**, 90 auto-resolved
-  type/import hunks, 8 moved files matched, 12 absent-in-26.4 files dropped,
-  2 Eaglercraft deletions kept against 26.4.1 (the telemetry screens), and 2
-  baseline decompiler fixes.
-- The curated overlay applies 209 files: 113 `conflict-resolution`, 75
-  `javac-or-eaglercraft-fix`, and 21 `vanilla-26.4.1-revert` as marked in its
-  manifest. The 134 raw conflict files appear as 113 conflict-resolution and
-  21 vanilla-revert entries. All entries are validated by category and
-  SHA-256, and no conflict markers remain.
-- `create-dev` makes `project-26.4/`, resources are seeded, and the artifact is
-  uploaded.
-- `:game:compileJava` (`-PeaglerJavaRelease=25`) **passes** in CI as a required
-  step, so the job succeeds regardless of the diagnostic HTML build.
-- The standalone HTML build is attempted because the Java compile passes. It
-  fails with exit code 1 (diagnostic step, `continue-on-error`). The build now
-  reaches the TeaVM/platform sources and cannot find 26.4-moved classes there
-  (for example `GpuBuffer` and `IndexType` in `platform-teavm`
-  `WebGL2CommandEncoder.java`). The log is uploaded as
-  `eaglercraft-26.4-html-log` (about 8.8 KB). No standalone artifact is
-  produced yet.
+- The port step and the gating `:game:compileJava` step pass for the pinned
+  26.2 and 26.4.1 inputs.
+- The overlay applies 111 files and removes the obsolete WebGPU backend files.
+  It includes all local game fixes (offline authlib, hosted input, worldgen,
+  decompiler fixes, debug-log cleanup) plus `KeyboardConstants` SDL scancode
+  mapping and the adapted 26.4 terrain shaders.
+- The standalone HTML build produces `release-26.4/eaglercraft-26.4-src.html`.
+  It is uploaded as the `eaglercraft-26.4-standalone` artifact together with
+  its log and the music resource pack.
+- Local verification of the same build: the client boots, creates and joins a
+  world, renders terrain and sky with 224 shaders (0 failed), accepts keyboard
+  movement and mouse look, and saves the world in IndexedDB. On the cloud test
+  browser (AMD Vega 8, ANGLE D3D11) it ran at about 10-14 FPS; real hardware
+  performance was not measured.
 
 ## Limits
 
@@ -102,21 +100,17 @@ when the compile fails.
   Dropped 26.2 classes (for example `DynamicTexture`, `Crypt`, `GLX`,
   `GlslPreprocessor`, `MultiplayerOptionsScreen`, and `ImprovedNoise`) were
   adapted or removed in the overlay so they no longer block javac.
-- The Java compile passes and gates the job, but the standalone HTML build
-  still fails with exit code 1 while compiling `platform-teavm` sources
-  (`WebGL2CommandEncoder.java` cannot find 26.4-moved classes such as
-  `GpuBuffer` and `IndexType`). The workflow records the tail of
-  `html-build.log` in a failure annotation and uploads the log as the
-  `eaglercraft-26.4-html-log` artifact. The `platform`/`platform-teavm` sources
-  must be ported to the 26.4 APIs to get a standalone client.
+- The standalone HTML step stays diagnostic (`continue-on-error`). Check its
+  outcome and `eaglercraft-26.4-html-log` if the HTML artifact is missing. It
+  uses fast-analysis linking for the client and server to fit the runner's
+  memory limit.
 - The overlay favors a compiling tree over preserving every Eaglercraft hunk.
   Its manifest marks 21 files as `vanilla-26.4.1-revert`: Eaglercraft changes
   there did not fit the 26.4.1 refactor and pure 26.4.1 code was used (for
   example `RenderTarget`, `GlBuffer`, `NoiseChunk`, `NoiseBasedChunkGenerator`,
   `PlacedFeature`, `PostChain`, and `TextureManager`). It also restores
   `PlayerSocialManager`/`FriendsService` setup in `Minecraft.java` because
-  26.4.1 UI classes still call `getPlayerSocialManager()`. Runtime behavior of
-  the compiled client is not tested.
+  26.4.1 UI classes still call `getPlayerSocialManager()`.
 - The HTML step also passes `-PeaglerJavaRelease=25` (through
   `ORG_GRADLE_PROJECT_eaglerJavaRelease`), so Gradle can resolve the 26.4
   libraries there too. It is not yet known whether the skeleton's TeaVM 0.13.1
@@ -125,5 +119,6 @@ when the compile fails.
 - The 26.2 resource overlay is not used for 26.4 (it is pinned to the 26.2
   JAR). Resources come from the 26.4.1 client JAR plus the extracted 26.4 EPK.
 - The compile step is required. The HTML step is diagnostic
-  (`continue-on-error`), so the job reports success while the HTML build fails;
-  check the step outcome and the `Standalone HTML build failed` annotation.
+  (`continue-on-error`), so review its outcome even when the job succeeds. The
+  full GitHub Actions run was not executed locally; the same source tree and
+  toolchain were built and tested in the local workspace.

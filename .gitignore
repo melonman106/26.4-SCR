@@ -12,6 +12,7 @@ __pycache__/
 **/vineflower-1.12.0.jar
 **/source-patch-bundle.zip
 !tools/26.4-resolutions.zip
+!tools/26.4-web-overlay.zip
 **/project-skeleton*.zip
 **/resource-overlay*.zip
 **/sounds.epk

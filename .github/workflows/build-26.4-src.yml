@@ -212,11 +212,19 @@ jobs:
           set -euo pipefail
           res=project-26.4/game/src/main/resources
           mkdir -p "$res"
-          unzip -q -o build-inputs/client-26.4.jar 'assets/*' 'data/*' 'pack.png' -d "$res"
+          unzip -q -o build-inputs/client-26.4.jar 'assets/*' 'data/*' 'pack.png' 'version.json' -d "$res"
           mkdir -p "$res/assets"
           cp -a build/26.4-epk/assets-extracted/assets/. "$res/assets/"
           cp build-inputs/26.4-epk/lang.tmp.epk "$res/lang.tmp.epk"
           find "$res" -type f | wc -l
+
+      - name: Apply 26.4 web/TeaVM overlay (game bridge, WebGL2 backend, compat)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/apply_26_4_web_overlay.py \
+            --project project-26.4 \
+            --archive tools/26.4-web-overlay.zip
 
       - name: Update 26.4.1 library dependencies in game/build.gradle.kts
         shell: bash
@@ -287,6 +295,8 @@ jobs:
           EAGLER_SERVER_LINK_CAP_MIB: "13312"
           EAGLER_SERVER_LINK_HEAP_MIB: "11264"
           EAGLER_BUILD_XMX_MIB: "11264"
+          EAGLER_FAST_ANALYSIS: "1"
+          EAGLER_SERVER_FAST_ANALYSIS: "1"
           ORG_GRADLE_PROJECT_eaglerJavaRelease: "25"
         run: |
           set -euo pipefail
