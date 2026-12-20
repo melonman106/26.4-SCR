@@ -28,14 +28,14 @@ import static com.eaglercraft.patcher.PatchEngine.PatchError;
 /** Validates and extracts the pinned project skeleton for the selected build mode. */
 final class ProjectSkeleton {
     private static final String EXPECTED_ARCHIVE_SHA256 =
-            "336ea8ef0487fdbab06512070cf2283999f86d0c35037d310b83250ad9f5f9c5";
+            "b4aaa8441cd90b77e9f3a9d687a00b29327b291233d605cf3b7bea5c0f573044";
 
     static String acceptedArchiveSha256() {
         return EXPECTED_ARCHIVE_SHA256;
     }
 
     private static final String EXPECTED_MANIFEST_SHA256 =
-            "8a07ce66121d5c637b82c6243373855e025119ecc516df4812c166873b8a1452";
+            "02c5006f0d750ed7b7687381f733b17fc5c04ea645fc0358b9b3ad8c6bd2316a";
 
     static String acceptedManifestSha256() {
         return EXPECTED_MANIFEST_SHA256;
