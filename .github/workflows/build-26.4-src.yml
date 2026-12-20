@@ -252,8 +252,17 @@ jobs:
           rc=${PIPESTATUS[0]}
           set -e
           if [ "$rc" -ne 0 ]; then
-            count=$(grep -c -E 'error:|^e: ' ../compile.log || true)
-            echo "::error title=Compile failed (expected while merge conflicts remain)::${count} error lines. First: $(grep -E 'error:|^e: ' ../compile.log | head -n 10 | tr '\n' '|' | sed 's/%/%25/g')"
+            python3 - <<'PY3'
+          import pathlib
+          text = pathlib.Path('../compile.log').read_text(errors='replace')
+          lines = text.splitlines()
+          keys = ('error:', ' FAILURE', 'What went wrong', 'Execution failed', 'Could not',
+                  'Caused by', 'Exception', 'OutOfMemory', 'Daemon', 'e: file', 'BUILD FAILED')
+          sel = [l for l in lines if any(k in l for k in keys)][:25]
+          msg = 'exit non-zero; key lines: ' + ' | '.join(sel)[:14000] + ' || TAIL: ' + ' | '.join(lines[-50:])
+          msg = msg.replace('%', '%25').replace('\r', '')[:30000]
+          print('::error title=Compile failed (diagnostic)::' + msg)
+          PY3
           fi
           exit "$rc"
 
@@ -305,6 +314,12 @@ jobs:
             echo "- Java compile: \`${{ steps.compile.outcome }}\`"
             echo "- Standalone HTML: \`${{ steps.html.outcome }}\`"
             echo
+            if [ -f compile.log ]; then
+              echo '### Compile log (last 60 lines)'
+              echo '```'
+              tail -n 60 compile.log
+              echo '```'
+            fi
             if [ -f project-26.4/receipt.json ]; then
               echo '```json'
               head -c 4000 project-26.4/receipt.json
