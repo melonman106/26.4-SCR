@@ -128,10 +128,12 @@ jobs:
           ./build.sh
 
       - name: Port 26.2 source patches to 26.4.1 and update patcher pins
+        id: port
         shell: bash
         run: |
           set -euo pipefail
-          python3 tools/port_26_4.py \
+          mkdir -p build/port
+          if ! python3 tools/port_26_4.py \
             --client-26-2 build-inputs/client-26.2.jar \
             --client-26-4 build-inputs/client-26.4.jar \
             --bundle-26-2 kit/source-patch-bundle.zip \
@@ -141,16 +143,18 @@ jobs:
             --work build/port \
             --out-bundle build-inputs/26.4-source-patch-bundle.zip \
             --patcher-dir patcher/java-cli/src/main/java/com/eaglercraft/patcher \
-            --report build/port/port-report.json
-          python3 - <<'PY'
+            --report build/port/port-report.json 2>&1 | tee build/port/port.log; then
+            echo "::error title=Port step failed::$(tail -c 1200 build/port/port.log | tr '\n' '|' | sed 's/%/%25/g')"
+            exit 1
+          fi
+          python3 - <<'PY2'
           import json, os
           report = json.load(open('build/port/port-report.json'))
           with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
               out.write(f"bundle_sha={report['bundle']['sha256']}\n")
               out.write(f"conflicts={report['merge']['conflict_count']}\n")
           print(json.dumps(report, indent=2))
-          PY
-        id: port
+          PY2
 
       - name: Rebuild patcher CLI with 26.4 pins
         shell: bash
@@ -173,7 +177,7 @@ jobs:
         run: |
           set -euo pipefail
           rm -rf project-26.4
-          "$JAVA_HOME_25_X64/bin/java" -Xmx2g -jar patcher/java-cli/build/eaglercraft-26.2-java-cli.jar create-dev \
+          if ! "$JAVA_HOME_25_X64/bin/java" -Xmx2g -jar patcher/java-cli/build/eaglercraft-26.2-java-cli.jar create-dev \
             --jar build-inputs/client-26.4.jar \
             --output project-26.4 \
             --vineflower kit/inputs/vineflower-1.12.0.jar \
@@ -182,7 +186,10 @@ jobs:
             --expected-bundle-sha256 "${{ steps.port.outputs.bundle_sha }}" \
             --project-skeleton kit/project-skeleton-v5-teavm-runtime-verified.zip \
             --expected-skeleton-sha256 "${SKELETON_SHA256}" \
-            --timeout-seconds 3600
+            --timeout-seconds 3600 2>&1 | tee create-dev.log; then
+            echo "::error title=create-dev failed::$(tail -c 1200 create-dev.log | tr '\n' '|' | sed 's/%/%25/g')"
+            exit 1
+          fi
           test -f project-26.4/receipt.json
           test -d project-26.4/game/src/main/java
           find project-26.4/game/src/main/java -name '*.java' | wc -l
@@ -214,13 +221,15 @@ jobs:
           path: |
             project-26.4/
             build/port/port-report.json
+            build/port/port.log
             build/port/vineflower-26.2.log
             build/port/vineflower-26.4.log
+            create-dev.log
             build-inputs/26.4-source-patch-bundle.zip
             build-inputs/26.4-epk/assets.epk
             build-inputs/26.4-epk/lang.tmp.epk
           retention-days: 14
-          if-no-files-found: warning
+          if-no-files-found: warn
 
       - name: Compile 26.4 game Java (diagnostic)
         id: compile
