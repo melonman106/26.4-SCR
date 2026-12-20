@@ -583,9 +583,10 @@ def has_conflict_markers(text: str) -> bool:
     return False
 
 
-def scan_class_references(root: Path, class_name: str) -> list[str]:
-    pattern = re.compile(rf"\b{re.escape(class_name)}\b")
-    found: list[str] = []
+def scan_class_references(root: Path, class_names: list[str]) -> dict[str, list[str]]:
+    """Find files that mention each class name in one pass over the Java tree."""
+    patterns = {name: re.compile(rf"\b{re.escape(name)}\b") for name in class_names}
+    found: dict[str, list[str]] = {name: [] for name in class_names}
     for current, _dirs, files in os.walk(root):
         current_path = Path(current)
         for file_name in files:
@@ -593,26 +594,64 @@ def scan_class_references(root: Path, class_name: str) -> list[str]:
                 continue
             source_path = current_path / file_name
             text = source_path.read_text(encoding="utf-8", errors="replace")
-            if pattern.search(text):
-                found.append(source_path.relative_to(root).as_posix())
-    return sorted(found)
+            relative = source_path.relative_to(root).as_posix()
+            for name, pattern in patterns.items():
+                if pattern.search(text):
+                    found[name].append(relative)
+    return {name: sorted(paths) for name, paths in found.items()}
 
 
-def apply_resolutions(merged_root: Path, archive_path: Path) -> dict:
-    """Overlay the curated 26.4 sources that resolve conflicts and javac errors."""
+def apply_resolutions(merged_root: Path, archive_path: Path, deleted_modified: list[str] | None = None) -> dict:
+    """Overlay the curated 26.4 sources that resolve conflicts and javac errors.
+
+    The archive must contain manifest.json with the exact file list, category,
+    and SHA-256 of each entry. Any mismatch stops the port.
+    """
     if not archive_path.exists():
         raise SystemExit(f"ERROR: resolution archive not found: {archive_path}")
     archive_sha = sha256_file(archive_path)
+    deleted = set(deleted_modified or [])
     applied: list[str] = []
     with zipfile.ZipFile(archive_path) as archive:
-        for info in sorted(archive.infolist(), key=lambda item: item.filename):
-            if info.is_dir():
-                continue
-            name = info.filename
+        names = [info.filename for info in archive.infolist() if not info.is_dir()]
+        if len(names) != len(set(names)):
+            raise SystemExit("ERROR: duplicate entries in resolution archive")
+        if "manifest.json" not in names:
+            raise SystemExit("ERROR: resolution archive has no manifest.json")
+        manifest = json.loads(archive.read("manifest.json").decode("utf-8"))
+        entries = manifest.get("files")
+        if not isinstance(entries, list) or not entries:
+            raise SystemExit("ERROR: invalid resolution manifest: missing files list")
+        manifest_paths: list[str] = []
+        entries_by_path: dict[str, dict] = {}
+        files_by_category: dict[str, int] = {}
+        for entry in entries:
+            if not isinstance(entry, dict) or not isinstance(entry.get("path"), str):
+                raise SystemExit("ERROR: invalid resolution manifest entry")
+            path = entry["path"]
+            manifest_paths.append(path)
+            entries_by_path[path] = entry
+            category = str(entry.get("category", "unknown"))
+            files_by_category[category] = files_by_category.get(category, 0) + 1
+        if len(manifest_paths) != len(set(manifest_paths)):
+            raise SystemExit("ERROR: duplicate paths in resolution manifest")
+        java_entries = sorted(name for name in names if name != "manifest.json")
+        if sorted(manifest_paths) != java_entries:
+            missing = sorted(set(manifest_paths) - set(java_entries))[:5]
+            extra = sorted(set(java_entries) - set(manifest_paths))[:5]
+            raise SystemExit(
+                f"ERROR: resolution archive does not match manifest (missing={missing}, extra={extra})")
+        for name in java_entries:
             parts = PurePosixPath(name).parts
-            if not name.endswith(".java") or name.startswith("/") or ".." in parts or "\\" in name:
+            if (not name.endswith(".java") or name.startswith("/") or ".." in parts
+                    or "\\" in name or re.match(r"^[A-Za-z]:", name)):
                 raise SystemExit(f"ERROR: unsafe or non-Java entry in resolution archive: {name}")
-            text = archive.read(info).decode("utf-8")
+            if name in deleted:
+                raise SystemExit(f"ERROR: resolution archive re-adds an Eaglercraft-deleted file: {name}")
+            data = archive.read(name)
+            if hashlib.sha256(data).hexdigest() != entries_by_path[name].get("sha256"):
+                raise SystemExit(f"ERROR: resolution file SHA-256 mismatch: {name}")
+            text = data.decode("utf-8")
             if has_conflict_markers(text):
                 raise SystemExit(f"ERROR: resolution file still has conflict markers: {name}")
             target = merged_root.joinpath(*parts)
@@ -639,6 +678,7 @@ def apply_resolutions(merged_root: Path, archive_path: Path) -> dict:
         "sha256": archive_sha,
         "files_applied": len(applied),
         "applied_files": applied,
+        "files_by_category": files_by_category,
         "remaining_conflict_marker_files": remaining,
     }
 
@@ -892,7 +932,10 @@ def main() -> int:
     merged = work / "java-26.4-patched"
     merge_result = three_way_merge(base_26_2, final_26_2, base_26_4, merged, args.bundle_26_2)
     baseline_fixes = apply_decompiler_fixes(merged)
-    resolutions = apply_resolutions(merged, args.resolutions)
+    resolutions = apply_resolutions(merged, args.resolutions, merge_result.get("deleted_modified", []))
+    for relative in merge_result.get("deleted_modified", []):
+        if merged.joinpath(*relative.split("/")).exists():
+            raise SystemExit(f"ERROR: Eaglercraft-deleted file present after overlay: {relative}")
     conflicted_paths = {
         item["path"] for item in merge_result["conflicts"]
         if item["type"] in ("content", "add-over-existing", "missing-26.2-base")
@@ -901,9 +944,12 @@ def main() -> int:
     resolutions["conflicted_files_resolved"] = len(applied_set & conflicted_paths)
     resolutions["other_files_fixed"] = len(applied_set - conflicted_paths)
     log(f"curated resolutions: {resolutions['conflicted_files_resolved']} merge-conflict files, "
-        f"{resolutions['other_files_fixed']} other javac fixes")
+        f"{resolutions['other_files_fixed']} other javac fixes "
+        f"(categories: {resolutions['files_by_category']})")
+    dropped_names = [Path(item["path"]).stem for item in merge_result["dropped"]]
+    post_overlay_refs = scan_class_references(merged, dropped_names)
     for item in merge_result["dropped"]:
-        item["referenced_by_after_resolutions"] = scan_class_references(merged, Path(item["path"]).stem)
+        item["referenced_by_after_resolutions"] = post_overlay_refs[Path(item["path"]).stem]
 
     # 4. Export the 26.4 bundle in the patcher's format.
     args.out_bundle.parent.mkdir(parents=True, exist_ok=True)

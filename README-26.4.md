@@ -33,12 +33,15 @@ source project (SRC) from these inputs:
    - rewrites two decompiled methods (`VecDeltaCodec.tryEncode(PositionPath)` and
      the uniform-binding loop in `GlCommandEncoder`) where Vineflower 1.12.0
      leaves `SwitchBootstraps.typeSwitch` pseudo-syntax that javac rejects;
-   - applies `tools/26.4-resolutions.zip` over the merged tree. It holds 209
-     resolved Java files: the 134 raw conflict files plus 75 other files with
-     26.4.1 API/Eaglercraft ports and javac generic-inference fixes. The port
-     fails if any conflict marker remains after this overlay. Eaglercraft file
-     deletions that conflict with a modified 26.4.1 file (the two telemetry
-     screens) are honored and listed separately in the report.
+   - applies `tools/26.4-resolutions.zip` over the merged tree. The archive has
+     `manifest.json` with the exact file list, category, and SHA-256 of each of
+     its 209 resolved Java files: 134 raw conflict files plus 75 other files
+     with 26.4.1 API/Eaglercraft ports and javac generic-inference fixes.
+     The port verifies the manifest and stops on a missing, extra, duplicate,
+     or mismatched entry, a conflict marker, or an Eaglercraft deletion that
+     the overlay re-adds. Eaglercraft file deletions that conflict with a
+     modified 26.4.1 file (the two telemetry screens) are honored and listed
+     separately in the report.
    It then exports a new 26.4 source-patch bundle and updates the patcher's
    pinned constants in `Main.java` and `PatchEngine.java`:
    client JAR size/SHA-1/SHA-256, `version.json` patterns, decompiled baseline
@@ -49,17 +52,18 @@ source project (SRC) from these inputs:
    `game/build.gradle.kts` library versions from the official 26.4.1 launcher
    version JSON on `piston-meta.mojang.com` (pinned by SHA-1). The small
    `version.json` inside `client.jar` has no library list.
-6. Runs `:game:compileJava` with `-PeaglerJavaRelease=25` as a diagnostic (26.4
+6. Runs `:game:compileJava` with `-PeaglerJavaRelease=25` (26.4
    `authlib`/`datafixerupper` ship Java 25 class files; the skeleton defaults to
-   release 24 for TeaVM). If it passes, it attempts a standalone HTML build with
-   the skeleton's own builder.
+   release 24 for TeaVM). This step now gates the job. If it passes, the
+   workflow attempts a diagnostic standalone HTML build with the skeleton's own
+   builder and records its log as `html-build.log` with a failure annotation.
 
 Artifacts: `eaglercraft-26.4-src` (the SRC project, port report, 26.4 bundle,
-26.4 EPK files), `eaglercraft-26.4-compile-log` (the Gradle compile log) and,
-when produced, `eaglercraft-26.4-standalone`. The run summary lists up to 120
-raw conflicted files (all resolved by the overlay; full data in
-`port-report.json`), moved and dropped files, and a table of compile errors
-when the compile fails.
+26.4 EPK files), `eaglercraft-26.4-compile-log` (the Gradle compile log and
+`html-build.log` when the HTML step runs) and, when produced,
+`eaglercraft-26.4-standalone`. The run summary lists up to 120 raw conflicted
+files (all resolved by the overlay; full data in `port-report.json`), moved and
+dropped files, and a table of compile errors when the compile fails.
 
 ## Current result (run on commit `fac7b8b`)
 
@@ -90,9 +94,19 @@ when the compile fails.
   Dropped 26.2 classes (for example `DynamicTexture`, `Crypt`, `GLX`,
   `GlslPreprocessor`, `MultiplayerOptionsScreen`, and `ImprovedNoise`) were
   adapted or removed in the overlay so they no longer block javac.
-- The Java compile passes, but the standalone HTML build still fails. Its
-  error is not yet diagnosed; TeaVM 0.13.1 compatibility with Java 25 class
-  files (the 26.4 libraries) is still unverified.
+- The Java compile passes and gates the job, but the standalone HTML build
+  still fails with exit code 1. The workflow records a failure annotation with
+  the tail of `html-build.log` and uploads that log with the compile log
+  artifact. The cause is not yet fixed. TeaVM 0.13.1 compatibility with Java 25
+  class files (the 26.4 libraries) is still unverified.
+- The overlay favors a compiling tree over preserving every Eaglercraft hunk.
+  Its manifest marks 21 files as `vanilla-26.4.1-revert`: Eaglercraft changes
+  there did not fit the 26.4.1 refactor and pure 26.4.1 code was used (for
+  example `RenderTarget`, `GlBuffer`, `NoiseChunk`, `NoiseBasedChunkGenerator`,
+  `PlacedFeature`, `PostChain`, and `TextureManager`). It also restores
+  `PlayerSocialManager`/`FriendsService` setup in `Minecraft.java` because
+  26.4.1 UI classes still call `getPlayerSocialManager()`. Runtime behavior of
+  the compiled client is not tested.
 - The HTML step also passes `-PeaglerJavaRelease=25` (through
   `ORG_GRADLE_PROJECT_eaglerJavaRelease`), so Gradle can resolve the 26.4
   libraries there too. It is not yet known whether the skeleton's TeaVM 0.13.1
@@ -100,5 +114,6 @@ when the compile fails.
   verified at release 24.
 - The 26.2 resource overlay is not used for 26.4 (it is pinned to the 26.2
   JAR). Resources come from the 26.4.1 client JAR plus the extracted 26.4 EPK.
-- The compile and HTML steps are diagnostic. A failed compile is expected if
-  conflicts remain or if the 26.2 platform code needs API updates for 26.4.1.
+- The compile step is required. The HTML step is diagnostic
+  (`continue-on-error`), so the job reports success while the HTML build fails;
+  check the step outcome and the `Standalone HTML build failed` annotation.

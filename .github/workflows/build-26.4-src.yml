@@ -246,9 +246,8 @@ jobs:
           retention-days: 14
           if-no-files-found: warn
 
-      - name: Compile 26.4 game Java (diagnostic)
+      - name: Compile 26.4 game Java
         id: compile
-        continue-on-error: true
         shell: bash
         env:
           JAVA_HOME: ${{ env.JAVA_HOME_25_X64 }}
@@ -271,7 +270,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: eaglercraft-26.4-compile-log
-          path: compile.log
+          path: |
+            compile.log
+            html-build.log
           retention-days: 14
           if-no-files-found: ignore
 
@@ -298,10 +299,16 @@ jobs:
           cp ../kit/inputs/sounds.epk target_teavm_wasm_gc/build/web/sounds.epk
           npm ci --ignore-scripts --no-audit --no-fund
           mkdir -p ../release-26.4
+          set +e
           node wasm-toolchain/build-single-html.js \
             --output ../release-26.4/eaglercraft-26.4-src.html \
-            --music-pack-output ../release-26.4/eaglercraft-26.4-music-resource-pack.zip
-          ls -la ../release-26.4
+            --music-pack-output ../release-26.4/eaglercraft-26.4-music-resource-pack.zip 2>&1 | tee ../html-build.log
+          rc=${PIPESTATUS[0]}
+          set -e
+          if [ "$rc" -ne 0 ]; then
+            echo "::error title=Standalone HTML build failed::$(tail -c 1200 ../html-build.log | tr '\n' '|' | sed 's/%/%25/g')"
+          fi
+          exit "$rc"
 
       - name: Upload standalone HTML if it was produced
         if: always() && hashFiles('release-26.4/*') != ''
@@ -322,8 +329,8 @@ jobs:
             echo "- Raw merge conflicts: \`${{ steps.port.outputs.conflicts }}\` files; curated resolution files: \`${{ steps.port.outputs.resolved }}\` (\`${{ steps.port.outputs.conflicted_resolved }}\` conflict files + \`${{ steps.port.outputs.other_fixes }}\` other javac fixes); conflict markers left: \`${{ steps.port.outputs.markers_left }}\`"
             echo "- Eaglercraft deletions kept against 26.4.1: \`${{ steps.port.outputs.deleted_modified }}\`; auto-resolved type/import hunks: \`${{ steps.port.outputs.auto_resolved }}\`; moved files matched: \`${{ steps.port.outputs.renamed }}\`; dropped absent-in-26.4 files: \`${{ steps.port.outputs.dropped }}\`; baseline decompiler fixes: \`${{ steps.port.outputs.baseline_fixes }}\`"
             echo "- Patcher create-dev: see the 'Create 26.4 SRC' step"
-            echo "- Java compile: \`${{ steps.compile.outcome }}\`"
-            echo "- Standalone HTML: \`${{ steps.html.outcome }}\`"
+            echo "- Java compile (gating): \`${{ steps.compile.outcome }}\`"
+            echo "- Standalone HTML (diagnostic): \`${{ steps.html.outcome }}\`"
             echo
           } >> "$GITHUB_STEP_SUMMARY"
           if [ -f build/port/port-report.json ]; then
