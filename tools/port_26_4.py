@@ -248,8 +248,9 @@ def replace_once(text: str, pattern: str, replacement: str, label: str) -> str:
 
 
 def patch_pin_lines(text: str, constant: str, new_value: str) -> str:
-    pattern = rf"(private static final \w+ {re.escape(constant)} = )([^;]+)(;)"
-    new_text, count = re.subn(pattern, lambda m: m.group(1) + new_value + m.group(3), text, count=1)
+    pattern = rf"(private static final \w+ {re.escape(constant)} =)(\s*)([^;]+)(;)"
+    new_text, count = re.subn(
+        pattern, lambda m: m.group(1) + " " + new_value + m.group(4), text, count=1)
     if count != 1:
         raise SystemExit(f"ERROR: could not find patcher constant {constant}")
     return new_text
