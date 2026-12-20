@@ -27,7 +27,10 @@ source project (SRC) from these inputs:
    - auto-resolves conflict hunks where the Eaglercraft side only adds explicit
      generic type arguments, casts, or imports (for example
      `Maps.<String, String>newHashMap()` or `ImmutableMap.<String, String>builder()`);
-   - keeps real conflicts as standard markers inside the merged Java files.
+   - keeps real conflicts as standard markers inside the merged Java files;
+   - rewrites two decompiled methods (`VecDeltaCodec.tryEncode(PositionPath)` and
+     the uniform-binding loop in `GlCommandEncoder`) where Vineflower 1.12.0
+     leaves `SwitchBootstraps.typeSwitch` pseudo-syntax that javac rejects.
    It then exports a new 26.4 source-patch bundle and updates the patcher's
    pinned constants in `Main.java` and `PatchEngine.java`:
    client JAR size/SHA-1/SHA-256, `version.json` patterns, decompiled baseline

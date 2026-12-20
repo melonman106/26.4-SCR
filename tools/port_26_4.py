@@ -350,6 +350,110 @@ def auto_resolve_conflicts(text: str) -> tuple[str, int, int]:
     return "".join(output), resolved, remaining
 
 
+_VEC_DELTA_METHOD = '''   public @Nullable VecDelta tryEncode(final PositionPath position) {
+      if (position instanceof PositionPath.Linear linear) {
+         return this.tryEncode(linear.endPosition());
+      } else if (position instanceof PositionPath.Stepped stepped) {
+         return VecDelta.Stepped.tryEncode(this, stepped.steps(), stepped.startImmediately());
+      } else {
+         throw new MatchException(null, null);
+      }
+   }
+
+'''
+
+_GL_COMMAND_UNIFORMS = '''                  if (dirtyUniform instanceof Uniform.Ubo ubo) {
+                     int blockBinding = ubo.blockBinding();
+                     GpuBufferSlice var28 = (GpuBufferSlice)renderPass.uniforms.get(i);
+                     GL33C.glBindBufferRange(35345, blockBinding, ((GlBuffer)var28.buffer()).handle(), var28.offset(), var28.length());
+                  } else if (dirtyUniform instanceof Uniform.Utb utb) {
+                     int samplerIndex = utb.samplerIndex();
+                     GpuFormat format = utb.format();
+                     int texture = utb.texture();
+                     this.stateManager._activeTexture(33984 + samplerIndex);
+                     GL33C.glBindTexture(35882, texture);
+                     GpuBufferSlice var32 = (GpuBufferSlice)renderPass.uniforms.get(i);
+                     GL33C.glTexBuffer(35882, GlConst.toGlInternalId(format), ((GlBuffer)var32.buffer()).handle());
+                  } else if (dirtyUniform instanceof Uniform.Sampler sampler) {
+                     int var33 = sampler.samplerIndex();
+                     TextureViewAndSampler viewAndSampler = (TextureViewAndSampler)renderPass.uniforms.get(i);
+                     if (viewAndSampler != null) {
+                        GlTextureView textureView = (GlTextureView)viewAndSampler.view();
+                        this.stateManager._activeTexture(33984 + var33);
+                        GlTexture texture = textureView.texture();
+                        int target;
+                        if ((texture.usage() & 16) != 0) {
+                           target = 34067;
+                           GL33C.glBindTexture(34067, texture.id);
+                        } else {
+                           target = 3553;
+                           this.stateManager._bindTexture(texture.id);
+                        }
+
+                        GL33C.glBindSampler(var33, ((GlSampler)viewAndSampler.sampler()).getId());
+                        GL33C.glTexParameteri(target, 33084, textureView.baseMipLevel());
+                        GL33C.glTexParameteri(target, 33085, textureView.baseMipLevel() + textureView.mipLevels() - 1);
+                     }
+                  } else if (dirtyUniform instanceof Uniform.InputAttachment inputAttachment) {
+                     int var39 = inputAttachment.samplerIndex();
+                     GlTextureView textureViewx = (GlTextureView)renderPass.uniforms.get(i);
+                     if (textureViewx != null) {
+                        this.stateManager._activeTexture(33984 + var39);
+                        GlTexture texture = textureViewx.texture();
+                        this.stateManager._bindTexture(texture.id);
+                        GL33C.glBindSampler(var39, 0);
+                        GL33C.glTexParameteri(3553, 33084, textureViewx.baseMipLevel());
+                        GL33C.glTexParameteri(3553, 33085, textureViewx.baseMipLevel() + textureViewx.mipLevels() - 1);
+                     }
+                  } else {
+                     throw new IllegalArgumentException();
+                  }
+               }
+            }
+         }
+      }'''
+
+
+def apply_decompiler_fixes(merged_root: Path) -> list[str]:
+    """Fix two Vineflower 1.12.0 outputs that javac rejects (Java 25 switches).
+
+    Vineflower leaves `SwitchBootstraps.typeSwitch<"typeSwitch", ...>(...)`
+    pseudo-syntax in two 26.4.1 methods.  Both are rewritten to equivalent
+    instance-of / if-else chains before the 26.4 bundle is exported.
+    """
+    fixed: list[str] = []
+    vec_rel = "net/minecraft/network/protocol/game/VecDeltaCodec.java"
+    vec_path = merged_root / vec_rel
+    if vec_path.exists():
+        text = vec_path.read_text(encoding="utf-8")
+        start_marker = "   public @Nullable VecDelta tryEncode(final PositionPath position) {"
+        end_marker = "   public @Nullable VecDelta tryEncode(final Vec3 pos) {"
+        if "SwitchBootstraps.typeSwitch" in text and start_marker in text and end_marker in text:
+            start = text.index(start_marker)
+            end = text.index(end_marker)
+            text = text.replace("import java.lang.runtime.SwitchBootstraps;\n", "")
+            start = text.index(start_marker)
+            end = text.index(end_marker)
+            vec_path.write_text(text[:start] + _VEC_DELTA_METHOD + text[end:], encoding="utf-8")
+            fixed.append(vec_rel)
+
+    encoder_rel = "com/mojang/renderpearl/backend/opengl/GlCommandEncoder.java"
+    encoder_path = merged_root / encoder_rel
+    if encoder_path.exists():
+        text = encoder_path.read_text(encoding="utf-8")
+        start_marker = "                  Uniform var5 = dirtyUniform;\n"
+        end_marker = "\n\n      if (renderPass.scissorStateDirty) {"
+        if "SwitchBootstraps.typeSwitch" in text and start_marker in text and end_marker in text:
+            text = text.replace("import java.lang.runtime.SwitchBootstraps;\n", "")
+            start = text.index(start_marker)
+            end = text.index(end_marker)
+            encoder_path.write_text(text[:start] + _GL_COMMAND_UNIFORMS + text[end:], encoding="utf-8")
+            fixed.append(encoder_rel)
+    if fixed:
+        log(f"fixed {len(fixed)} Vineflower Java 25 switch outputs: {', '.join(fixed)}")
+    return fixed
+
+
 def three_way_merge(base_26_2: Path, final_26_2: Path, base_26_4: Path,
                     merged_26_4: Path, bundle: Path) -> dict:
     if merged_26_4.exists():
@@ -565,6 +669,7 @@ def main() -> int:
     # 3. Three-way merge of the 26.2 patch set onto the 26.4.1 source.
     merged = work / "java-26.4-patched"
     merge_result = three_way_merge(base_26_2, final_26_2, base_26_4, merged, args.bundle_26_2)
+    baseline_fixes = apply_decompiler_fixes(merged)
 
     # 4. Export the 26.4 bundle in the patcher's format.
     args.out_bundle.parent.mkdir(parents=True, exist_ok=True)
@@ -628,6 +733,7 @@ def main() -> int:
 
     report = {
         "status": "ported-mechanically",
+        "baseline_fixes": baseline_fixes,
         "client_26_4": {
             "size": client_26_4_size, "sha1": client_26_4_sha1, "sha256": client_26_4_sha256,
             "version_id": version_id, "world_version": world_version,
