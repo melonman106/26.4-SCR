@@ -66,7 +66,7 @@ up to 120 raw conflicted files (all resolved by the overlay; full data in
 `port-report.json`), moved and dropped files, and a table of compile errors
 when the compile fails.
 
-## Current result (run on commit `22bb2d2`)
+## Current result (run on commit `6d2e83e`)
 
 - The job reports success, and the Java compile is now a required step. The
   port step reports 348 clean merges, 178 files identical to the 26.2 base,
@@ -74,20 +74,22 @@ when the compile fails.
   type/import hunks, 8 moved files matched, 12 absent-in-26.4 files dropped,
   2 Eaglercraft deletions kept against 26.4.1 (the telemetry screens), and 2
   baseline decompiler fixes.
-- The curated overlay applies 209 files (113 `conflict-resolution`, 75
+- The curated overlay applies 209 files: 113 `conflict-resolution`, 75
   `javac-or-eaglercraft-fix`, and 21 `vanilla-26.4.1-revert` as marked in its
-  manifest; all 134 raw conflict files are included under one of the first
-  two/vanilla categories). All entries are validated by category and SHA-256.
-  No conflict markers remain.
+  manifest. The 134 raw conflict files appear as 113 conflict-resolution and
+  21 vanilla-revert entries. All entries are validated by category and
+  SHA-256, and no conflict markers remain.
 - `create-dev` makes `project-26.4/`, resources are seeded, and the artifact is
   uploaded.
 - `:game:compileJava` (`-PeaglerJavaRelease=25`) **passes** in CI as a required
-  step. The compile log artifact has no javac errors.
+  step, so the job succeeds regardless of the diagnostic HTML build.
 - The standalone HTML build is attempted because the Java compile passes. It
   fails with exit code 1 (diagnostic step, `continue-on-error`). The build now
   reaches the TeaVM/platform sources and cannot find 26.4-moved classes there
   (for example `GpuBuffer` and `IndexType` in `platform-teavm`
-  `WebGL2CommandEncoder.java`). No standalone artifact is produced yet.
+  `WebGL2CommandEncoder.java`). The log is uploaded as
+  `eaglercraft-26.4-html-log` (about 8.8 KB). No standalone artifact is
+  produced yet.
 
 ## Limits
 
