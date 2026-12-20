@@ -81,13 +81,16 @@ when the compile fails.
   decompiler fixes, debug-log cleanup) plus `KeyboardConstants` SDL scancode
   mapping and the adapted 26.4 terrain shaders.
 - The standalone HTML build produces `release-26.4/eaglercraft-26.4-src.html`.
-  It is uploaded as the `eaglercraft-26.4-standalone` artifact together with
-  its log and the music resource pack.
+  GitHub Actions run `50680506118` on commit `6a68411` completed successfully
+  and uploaded `eaglercraft-26.4-standalone` (182,213,604 bytes, including the
+  HTML client and music resource pack), `eaglercraft-26.4-html-log` and
+  `eaglercraft-26.4-src`.
 - Local verification of the same build: the client boots, creates and joins a
   world, renders terrain and sky with 224 shaders (0 failed), accepts keyboard
-  movement and mouse look, and saves the world in IndexedDB. On the cloud test
-  browser (AMD Vega 8, ANGLE D3D11) it ran at about 10-14 FPS; real hardware
-  performance was not measured.
+  movement and mouse look, shows `W`, `A`, `S`, `D` and `Space` in the
+  tutorial, and saves the world in IndexedDB. On the cloud test browser (AMD
+  Vega 8, ANGLE D3D11) it ran at about 10-14 FPS; real hardware performance
+  was not measured.
 
 ## Limits
 
@@ -119,6 +122,5 @@ when the compile fails.
 - The 26.2 resource overlay is not used for 26.4 (it is pinned to the 26.2
   JAR). Resources come from the 26.4.1 client JAR plus the extracted 26.4 EPK.
 - The compile step is required. The HTML step is diagnostic
-  (`continue-on-error`), so review its outcome even when the job succeeds. The
-  full GitHub Actions run was not executed locally; the same source tree and
-  toolchain were built and tested in the local workspace.
+  (`continue-on-error`), so review its outcome even when the job succeeds.
+  Runtime browser checks were done on the local build, not on the CI artifact.
