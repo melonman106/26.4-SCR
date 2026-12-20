@@ -55,7 +55,7 @@ when produced, `eaglercraft-26.4-standalone`. The run summary lists up to 120
 conflicted files (the full list is in `port-report.json`), moved and dropped
 files, and a table of compile errors.
 
-## Current result (run on commit `c4c72d9`)
+## Current result (run on commit `dab801b`)
 
 - The job finishes green. The port step reports 348 clean merges, 178 files
   identical to the 26.2 base, **136 conflicted files (278 conflict hunks)**,
