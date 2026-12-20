@@ -155,6 +155,9 @@ jobs:
           with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
               out.write(f"bundle_sha={report['bundle']['sha256']}\n")
               out.write(f"conflicts={report['merge']['conflict_count']}\n")
+              out.write(f"auto_resolved={report['merge'].get('auto_resolved_hunks', 0)}\n")
+              out.write(f"renamed={len(report['merge'].get('renamed', []))}\n")
+              out.write(f"dropped={len(report['merge'].get('dropped', []))}\n")
           print(json.dumps(report, indent=2))
           PY2
 
@@ -310,6 +313,7 @@ jobs:
             echo "## Eaglercraft 26.4 SRC build"
             echo
             echo "- Port merge conflicts: \`${{ steps.port.outputs.conflicts }}\` (list below; full data in port-report.json)"
+            echo "- Auto-resolved cosmetic hunks: \`${{ steps.port.outputs.auto_resolved }}\`; moved files matched: \`${{ steps.port.outputs.renamed }}\`; dropped absent-in-26.4 files: \`${{ steps.port.outputs.dropped }}\`"
             echo "- Patcher create-dev: see the 'Create 26.4 SRC' step"
             echo "- Java compile: \`${{ steps.compile.outcome }}\`"
             echo "- Standalone HTML: \`${{ steps.html.outcome }}\`"
@@ -327,6 +331,25 @@ jobs:
               types[item['type']] = types.get(item['type'], 0) + 1
           print('By type: ' + ', '.join(f'{k}={v}' for k, v in sorted(types.items())))
           print()
+          auto = merge.get('auto_resolved', [])
+          if auto:
+              clean_files = [item for item in auto if item.get('remaining_hunks', 0) == 0]
+              print(f"Auto-resolved cosmetic hunks: {merge.get('auto_resolved_hunks', 0)} hunks in {len(auto)} files; {len(clean_files)} files have no conflicts left.")
+              print()
+          renamed = merge.get('renamed', [])
+          if renamed:
+              print('### Moved files matched by basename')
+              print()
+              for item in renamed:
+                  print(f"- `{item['from']}` -> `{item['to']}` ({item.get('result', 'merged')})")
+              print()
+          dropped = merge.get('dropped', [])
+          if dropped:
+              print('### 26.2 modifications dropped (no 26.4.1 file with that name)')
+              print()
+              for item in dropped:
+                  print(f"- `{item['path']}`")
+              print()
           for item in conflicts[:120]:
               print(f"- `{item['path']}` ({item['type']}, hunks={item.get('hunks', 0)})")
           if len(conflicts) > 120:

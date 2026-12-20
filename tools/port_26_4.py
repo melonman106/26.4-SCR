@@ -30,6 +30,7 @@ import subprocess
 import sys
 import time
 import zipfile
+from collections import defaultdict
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -156,6 +157,199 @@ def apply_bundle_to_tree(bundle: Path, base: Path, output: Path) -> None:
     log(f"applied {len(operations)} 26.2 patch operations -> {output.name}")
 
 
+def _matching_angle_end(text: str, start: int) -> int | None:
+    depth = 0
+    for index in range(start, len(text)):
+        if text[index] == "<":
+            depth += 1
+        elif text[index] == ">":
+            depth -= 1
+            if depth == 0:
+                return index + 1
+    return None
+
+
+def _remove_method_type_arguments(text: str) -> str:
+    output: list[str] = []
+    index = 0
+    while index < len(text):
+        if text[index] == "." and index + 1 < len(text) and text[index + 1] == "<":
+            end = _matching_angle_end(text, index + 1)
+            if end is not None and end < len(text) and (text[end].isalnum() or text[end] == "_"):
+                output.append(".")
+                index = end
+                continue
+        output.append(text[index])
+        index += 1
+    return "".join(output)
+
+
+_CTOR_TYPE_ARGS = re.compile(r"new\s+([A-Za-z_][\w.]*)\s*<")
+
+
+def _remove_constructor_type_arguments(text: str) -> str:
+    output: list[str] = []
+    index = 0
+    while True:
+        match = _CTOR_TYPE_ARGS.search(text, index)
+        if not match:
+            output.append(text[index:])
+            break
+        end = _matching_angle_end(text, match.end() - 1)
+        if end is None:
+            output.append(text[index:])
+            break
+        output.append(text[index:match.start()])
+        output.append("new " + match.group(1))
+        index = end
+    return "".join(output)
+
+
+def _remove_casts(text: str) -> str:
+    output: list[str] = []
+    index = 0
+    while index < len(text):
+        if text[index] == "(":
+            match = re.match(r"\(\s*[A-Za-z_][\w.]*\s*", text[index:])
+            if match:
+                after_name = index + match.end()
+                if after_name < len(text) and text[after_name] == "<":
+                    angle_end = _matching_angle_end(text, after_name)
+                    if angle_end is not None:
+                        close = re.match(r"\s*\)", text[angle_end:])
+                        if close:
+                            next_index = angle_end + close.end()
+                            if next_index < len(text) and (
+                                text[next_index] in "(!\"" or text[next_index].isalnum()
+                            ):
+                                index = next_index
+                                continue
+                else:
+                    close = re.match(r"\)", text[after_name:])
+                    if close:
+                        type_name = match.group(0)[1:].strip()
+                        next_index = after_name + 1
+                        if type_name and type_name[0].isupper() and next_index < len(text) and (
+                            text[next_index] in "(\"_!" or text[next_index].isalnum()
+                        ):
+                            index = next_index
+                            continue
+        output.append(text[index])
+        index += 1
+    return "".join(output)
+
+
+def normalize_type_noise_line(line: str) -> str:
+    """Drop explicit generic type arguments and casts so cosmetic edits compare equal."""
+    text = re.sub(r"\s+", " ", line.strip())
+    if not text:
+        return ""
+    text = _remove_method_type_arguments(text)
+    text = _remove_constructor_type_arguments(text)
+    text = _remove_casts(text)
+    text = re.sub(r"\s*([()\[\]{}.,;<>?:])\s*", r"\1", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def normalize_type_noise_block(lines: list[str]) -> list[str]:
+    return [item for item in (normalize_type_noise_line(line) for line in lines) if item]
+
+
+def _is_import_block(lines: list[str]) -> bool:
+    return all((not line.strip()) or line.strip().startswith("import ") for line in lines)
+
+
+def _merge_import_blocks(ours: list[str], base: list[str], theirs: list[str]) -> list[str]:
+    """Keep 26.4 imports and add imports that the Eaglercraft patch introduced."""
+    result = list(ours)
+    present = {line.strip() for line in ours}
+    base_set = {line.strip() for line in base}
+    for line in theirs:
+        stripped = line.strip()
+        if not stripped or stripped in base_set or stripped in present:
+            continue
+        insert_at = len(result)
+        while insert_at > 0 and not result[insert_at - 1].strip():
+            insert_at -= 1
+        result.insert(insert_at, line)
+        present.add(stripped)
+    return result
+
+
+def split_diff3_conflicts(text: str) -> list[tuple[str, object]]:
+    """Split a git merge-file --diff3 output into text and conflict segments."""
+    lines = text.splitlines(keepends=True)
+    segments: list[tuple[str, object]] = []
+    plain: list[str] = []
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        if line.startswith("<<<<<<< "):
+            if plain:
+                segments.append(("text", "".join(plain)))
+                plain = []
+            ours: list[str] = []
+            base: list[str] = []
+            theirs: list[str] = []
+            section = "ours"
+            index += 1
+            while index < len(lines) and not lines[index].startswith(">>>>>>> "):
+                current = lines[index]
+                if current.startswith("||||||| "):
+                    section = "base"
+                elif current.startswith("=======") and section in ("ours", "base"):
+                    section = "theirs"
+                elif section == "ours":
+                    ours.append(current)
+                elif section == "base":
+                    base.append(current)
+                else:
+                    theirs.append(current)
+                index += 1
+            if index >= len(lines):
+                raise ValueError("unterminated conflict block in merge output")
+            segments.append(("conflict", (ours, base, theirs)))
+            index += 1
+            continue
+        plain.append(line)
+        index += 1
+    if plain:
+        segments.append(("text", "".join(plain)))
+    return segments
+
+
+def auto_resolve_conflicts(text: str) -> tuple[str, int, int]:
+    """Resolve conflicts whose Eaglercraft side is type-only or import-only.
+
+    Returns (resolved_text, resolved_hunks, remaining_hunks).
+    """
+    output: list[str] = []
+    resolved = 0
+    remaining = 0
+    for kind, payload in split_diff3_conflicts(text):
+        if kind == "text":
+            output.append(payload)
+            continue
+        ours, base, theirs = payload
+        if normalize_type_noise_block(base) == normalize_type_noise_block(theirs):
+            output.extend(ours)
+            resolved += 1
+        elif (
+            _is_import_block(ours) and _is_import_block(base) and _is_import_block(theirs)
+            and any(line.strip().startswith("import ") for line in ours + theirs)
+        ):
+            output.extend(_merge_import_blocks(ours, base, theirs))
+            resolved += 1
+        else:
+            output.append("<<<<<<< 26.4.1\n")
+            output.extend(ours)
+            output.append("=======\n")
+            output.extend(theirs)
+            output.append(">>>>>>> eaglercraft-26.2\n")
+            remaining += 1
+    return "".join(output), resolved, remaining
+
+
 def three_way_merge(base_26_2: Path, final_26_2: Path, base_26_4: Path,
                     merged_26_4: Path, bundle: Path) -> dict:
     if merged_26_4.exists():
@@ -164,15 +358,29 @@ def three_way_merge(base_26_2: Path, final_26_2: Path, base_26_4: Path,
     with zipfile.ZipFile(bundle) as archive:
         operations = json.loads(archive.read("operations.json"))["operations"]
 
+    basename_index: dict[str, list[str]] = defaultdict(list)
+    for current, _dirs, files in os.walk(base_26_4):
+        current_path = Path(current)
+        for name in files:
+            if name.endswith(".java"):
+                relative_path = current_path.joinpath(name).relative_to(base_26_4).as_posix()
+                basename_index[name].append(relative_path)
+    for candidates in basename_index.values():
+        candidates.sort()
+
     clean = 0
     identical_base = 0
     conflicts: list[dict] = []
-    missing: list[str] = []
+    dropped: list[dict] = []
+    renamed: list[dict] = []
+    auto_resolved: list[dict] = []
+    auto_resolved_hunks = 0
     add_over_existing: list[str] = []
 
     for operation in operations:
         relative = operation["path"]
         kind = operation["op"]
+        target_relative = relative
         target = merged_26_4 / Path(*relative.split("/"))
         base_file = base_26_2 / Path(*relative.split("/"))
         final_file = final_26_2 / Path(*relative.split("/"))
@@ -189,31 +397,72 @@ def three_way_merge(base_26_2: Path, final_26_2: Path, base_26_4: Path,
 
         final_bytes = final_file.read_bytes()
         if kind == "modify":
+            renamed_entry = None
             if not target.exists():
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(final_bytes)
-                missing.append(relative)
-                conflicts.append({"path": relative, "type": "modify-missing-in-26.4", "hunks": 1})
-                continue
+                # Mojang moved classes in 26.4 (for example blaze3d -> renderpearl).
+                # Match a moved file by its unique basename before dropping it.
+                candidates = basename_index.get(Path(relative).name, [])
+                if len(candidates) == 1:
+                    target_relative = candidates[0]
+                    target = merged_26_4 / Path(*target_relative.split("/"))
+                    renamed_entry = {"from": relative, "to": target_relative, "result": "merged"}
+                    renamed.append(renamed_entry)
+                else:
+                    dropped.append({
+                        "path": relative,
+                        "reason": "file-absent-in-26.4",
+                        "same_name_candidates": len(candidates),
+                    })
+                    continue
             if base_file.exists() and target.read_bytes() == base_file.read_bytes():
                 target.write_bytes(final_bytes)
                 identical_base += 1
+                if renamed_entry is not None:
+                    renamed_entry["result"] = "identical-base"
                 continue
             if not base_file.exists():
                 target.write_bytes(final_bytes)
-                conflicts.append({"path": relative, "type": "missing-26.2-base", "hunks": 1})
+                conflicts.append({"path": target_relative, "type": "missing-26.2-base", "hunks": 1})
                 continue
             completed = subprocess.run(
-                ["git", "merge-file", "-p", str(target), str(base_file), str(final_file)],
+                ["git", "merge-file", "-p", "--diff3",
+                 "-L", "26.4.1", "-L", "26.2-base", "-L", "eaglercraft-26.2",
+                 str(target), str(base_file), str(final_file)],
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             )
-            if completed.returncode < 0 or completed.returncode > 127:
+            if completed.returncode < 0:
                 raise SystemExit(f"ERROR: git merge-file failed on {relative}: {completed.stderr.decode()}")
-            target.write_bytes(completed.stdout)
             if completed.returncode == 0:
+                target.write_bytes(completed.stdout)
                 clean += 1
+                if renamed_entry is not None:
+                    renamed_entry["result"] = "clean"
+                continue
+            resolved_text, resolved_count, remaining_count = auto_resolve_conflicts(
+                completed.stdout.decode("utf-8"))
+            target.write_text(resolved_text, encoding="utf-8")
+            auto_resolved_hunks += resolved_count
+            if resolved_count:
+                auto_resolved.append({
+                    "path": target_relative,
+                    "resolved_hunks": resolved_count,
+                    "remaining_hunks": remaining_count,
+                })
+            if remaining_count == 0:
+                clean += 1
+                if renamed_entry is not None:
+                    renamed_entry["result"] = "clean-after-auto-resolve"
             else:
-                conflicts.append({"path": relative, "type": "content", "hunks": completed.returncode})
+                entry = {
+                    "path": target_relative,
+                    "type": "content",
+                    "hunks": remaining_count,
+                    "resolved_hunks": resolved_count,
+                }
+                if renamed_entry is not None:
+                    entry["renamed_from"] = relative
+                    renamed_entry["result"] = "conflict"
+                conflicts.append(entry)
         else:  # add
             if target.exists():
                 if target.read_bytes() == final_bytes:
@@ -234,9 +483,14 @@ def three_way_merge(base_26_2: Path, final_26_2: Path, base_26_4: Path,
         "conflict_hunks": sum(item["hunks"] for item in conflicts if item["type"] == "content"),
         "conflicts": conflicts,
         "add_over_existing": add_over_existing,
+        "auto_resolved_hunks": auto_resolved_hunks,
+        "auto_resolved": auto_resolved,
+        "renamed": renamed,
+        "dropped": dropped,
     }
     log(f"merge complete: clean={clean} identical_base={identical_base} "
-        f"conflicts={len(conflicts)} (content files={result['conflict_hunks']})")
+        f"conflicts={len(conflicts)} (content hunks={result['conflict_hunks']}) "
+        f"auto_resolved_hunks={auto_resolved_hunks} renamed={len(renamed)} dropped={len(dropped)}")
     return result
 
 

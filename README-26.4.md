@@ -18,6 +18,16 @@ source project (SRC) from these inputs:
 3. `tools/port_26_4.py` decompiles the 26.2 and 26.4.1 JARs with Vineflower,
    rebuilds the accepted 26.2 patched source from the 26.2 source-patch bundle,
    and three-way merges those patches onto the 26.4.1 source (`git merge-file`).
+   The merge script:
+   - matches modified 26.2 files that Mojang moved in 26.4 (for example
+     `com/mojang/blaze3d/opengl/GlBuffer.java` to
+     `com/mojang/renderpearl/backend/opengl/GlBuffer.java`) by unique basename;
+   - drops 26.2 modifications whose class no longer exists in 26.4.1 instead
+     of writing an old file back into the source tree;
+   - auto-resolves conflict hunks where the Eaglercraft side only adds explicit
+     generic type arguments, casts, or imports (for example
+     `Maps.<String, String>newHashMap()` or `ImmutableMap.<String, String>builder()`);
+   - keeps real conflicts as standard markers inside the merged Java files.
    It then exports a new 26.4 source-patch bundle and updates the patcher's
    pinned constants in `Main.java` and `PatchEngine.java`:
    client JAR size/SHA-1/SHA-256, `version.json` patterns, decompiled baseline
