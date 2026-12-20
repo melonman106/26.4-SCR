@@ -186,7 +186,7 @@ jobs:
             --expected-bundle-sha256 "${{ steps.port.outputs.bundle_sha }}" \
             --project-skeleton kit/project-skeleton-v5-teavm-runtime-verified.zip \
             --expected-skeleton-sha256 "${SKELETON_SHA256}" \
-            --timeout-seconds 3600 2>&1 | tee create-dev.log; then
+            --timeout-seconds 900 2>&1 | tee create-dev.log; then
             echo "::error title=create-dev failed::$(tail -c 1200 create-dev.log | tr '\n' '|' | sed 's/%/%25/g')"
             exit 1
           fi
