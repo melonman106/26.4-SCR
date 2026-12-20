@@ -225,7 +225,6 @@ jobs:
           name: eaglercraft-26.4-src
           path: |
             project-26.4/
-            compile.log
             build/port/port-report.json
             build/port/port.log
             build/port/vineflower-26.2.log
@@ -253,19 +252,18 @@ jobs:
           rc=${PIPESTATUS[0]}
           set -e
           if [ "$rc" -ne 0 ]; then
-            python3 - <<'PY3'
-          import pathlib
-          text = pathlib.Path('../compile.log').read_text(errors='replace')
-          lines = text.splitlines()
-          keys = ('error:', ' FAILURE', 'What went wrong', 'Execution failed', 'Could not',
-                  'Caused by', 'Exception', 'OutOfMemory', 'Daemon', 'e: file', 'BUILD FAILED')
-          sel = [l for l in lines if any(k in l for k in keys)][:25]
-          msg = 'exit non-zero; key lines: ' + ' | '.join(sel)[:14000] + ' || TAIL: ' + ' | '.join(lines[-50:])
-          msg = msg.replace('%', '%25').replace('\r', '')[:30000]
-          print('::error title=Compile failed (diagnostic)::' + msg)
-          PY3
+            python3 ../tools/compile_report.py ../compile.log --annotation
           fi
           exit "$rc"
+
+      - name: Upload compile log
+        if: always() && hashFiles('compile.log') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: eaglercraft-26.4-compile-log
+          path: compile.log
+          retention-days: 14
+          if-no-files-found: ignore
 
       - name: Attempt standalone 26.4 HTML build (diagnostic)
         id: html
@@ -311,21 +309,40 @@ jobs:
           {
             echo "## Eaglercraft 26.4 SRC build"
             echo
-            echo "- Port merge conflicts: \`${{ steps.port.outputs.conflicts }}\` (see \`port-report.json\` in the artifact)"
+            echo "- Port merge conflicts: \`${{ steps.port.outputs.conflicts }}\` (list below; full data in port-report.json)"
             echo "- Patcher create-dev: see the 'Create 26.4 SRC' step"
             echo "- Java compile: \`${{ steps.compile.outcome }}\`"
             echo "- Standalone HTML: \`${{ steps.html.outcome }}\`"
             echo
-            if [ -f compile.log ]; then
-              echo '### Compile log (last 60 lines)'
-              echo '```'
-              tail -n 60 compile.log
-              echo '```'
-            fi
-            if [ -f project-26.4/receipt.json ]; then
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ -f build/port/port-report.json ]; then
+            python3 - <<'PY2' >> "$GITHUB_STEP_SUMMARY"
+          import json, pathlib
+          merge = json.loads(pathlib.Path('build/port/port-report.json').read_text())['merge']
+          conflicts = merge['conflicts']
+          print(f"### Merge conflicts ({len(conflicts)} files, {merge.get('conflict_hunks', 0)} content hunks)")
+          print()
+          types = {}
+          for item in conflicts:
+              types[item['type']] = types.get(item['type'], 0) + 1
+          print('By type: ' + ', '.join(f'{k}={v}' for k, v in sorted(types.items())))
+          print()
+          for item in conflicts[:120]:
+              print(f"- `{item['path']}` ({item['type']}, hunks={item.get('hunks', 0)})")
+          if len(conflicts) > 120:
+              print(f'- ... and {len(conflicts) - 120} more in port-report.json')
+          print()
+          PY2
+          fi
+          if [ -f compile.log ]; then
+            python3 tools/compile_report.py compile.log --markdown >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ -f project-26.4/receipt.json ]; then
+            {
+              echo '### create-dev receipt'
               echo '```json'
               head -c 4000 project-26.4/receipt.json
               echo
               echo '```'
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi

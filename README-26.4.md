@@ -34,7 +34,9 @@ source project (SRC) from these inputs:
    the skeleton's own builder.
 
 Artifacts: `eaglercraft-26.4-src` (the SRC project, port report, 26.4 bundle,
-26.4 EPK files) and, when produced, `eaglercraft-26.4-standalone`.
+26.4 EPK files), `eaglercraft-26.4-compile-log` (the Gradle compile log) and,
+when produced, `eaglercraft-26.4-standalone`. The run summary lists every
+conflicted file and a table of compile errors.
 
 ## Current result (run on commit `756ba29`)
 
@@ -44,8 +46,9 @@ Artifacts: `eaglercraft-26.4-src` (the SRC project, port report, 26.4 bundle,
   uploaded.
 - `:game:compileJava` resolves all 26.4.1 libraries, then `javac` fails on the
   conflict markers (for example `PoseStack.java:47`). The run annotation shows
-  the first error lines and the step summary shows the last 60 lines of
-  `compile.log`; the full log is in the artifact.
+  the total error count and the first error per file; the summary shows the
+  conflict file list and a compile error table; the full log is the
+  `eaglercraft-26.4-compile-log` artifact.
 
 ## Limits
 
@@ -54,10 +57,11 @@ Artifacts: `eaglercraft-26.4-src` (the SRC project, port report, 26.4 bundle,
   changes between 26.2 and 26.4.1 are not zero: `port-report.json` lists every
   file whose merge conflicted. Those files keep standard conflict markers and
   must be fixed by hand.
-- The skeleton's TeaVM targets still compile with `--release 24`, so the
-  standalone HTML build will also need the Java 25 library issue solved (for
-  example by building TeaVM from class files compiled at release 25 or updating
-  the TeaVM toolchain).
+- The HTML step also passes `-PeaglerJavaRelease=25` (through
+  `ORG_GRADLE_PROJECT_eaglerJavaRelease`), so Gradle can resolve the 26.4
+  libraries there too. It is not yet checked whether the skeleton's TeaVM 0.13.1
+  accepts Java 25 class files (class file version 69); the 26.2 skeleton was
+  verified at release 24.
 - The 26.2 resource overlay is not used for 26.4 (it is pinned to the 26.2
   JAR). Resources come from the 26.4.1 client JAR plus the extracted 26.4 EPK.
 - The compile and HTML steps are diagnostic. A failed compile is expected if

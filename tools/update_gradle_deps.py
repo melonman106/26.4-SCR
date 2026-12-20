@@ -72,7 +72,7 @@ def build_block(version: dict) -> str:
     lines.append("\timplementation(project(\":platform\"))")
     lines.append("")
     lines.append(f"\t// Vanilla {version.get('id')} dependency set, generated from the official")
-    lines.append(f"\t// version JSON (https://piston-meta.mojang.com/v1/packages/)")
+    lines.append("\t// launcher version JSON (piston-meta.mojang.com, pinned by SHA-1 in the workflow)")
     for name in impl:
         lines.append(f'\timplementation("{name}")')
     lines.append("")
@@ -93,8 +93,11 @@ def main() -> int:
     args = parser.parse_args()
     version = json.loads(args.version_json.read_text(encoding="utf-8"))
     text = args.gradle_file.read_text(encoding="utf-8")
-    start = text.index("dependencies {")
-    end = text.index("\n}\n", start) + len("\n}\n")
+    try:
+        start = text.index("dependencies {")
+        end = text.index("\n}\n", start) + len("\n}\n")
+    except ValueError:
+        raise SystemExit(f"ERROR: no closed 'dependencies {{ ... }}' block found in {args.gradle_file}")
     block = "dependencies {\n" + build_block(version) + "\n}\n"
     args.gradle_file.write_text(text[:start] + block + text[end:], encoding="utf-8")
     print(f"rewrote dependencies in {args.gradle_file} for version {version.get('id')}")
