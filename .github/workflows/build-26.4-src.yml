@@ -1,0 +1,291 @@
+name: Build Eaglercraft 26.4 SRC
+
+# Makes an Eaglercraft 26.4 source project (SRC) from:
+#   - the official Minecraft 26.4.1 client JAR (Mojang)
+#   - the existing Eaglercraft 26.2 u2 patcher and its pinned 26.2 inputs
+#   - the EPK assets inside the 26.4 offline client HTML
+#
+# The existing patcher only accepts the exact 26.2 client JAR. The port step
+# decompiles 26.4.1, three-way merges the 26.2 source patches onto it, exports
+# a 26.4 source-patch bundle, and updates the patcher's pinned constants. The
+# patcher then creates the 26.4 source project. Merge conflicts and compile
+# errors are reported; this is a mechanical port, not a finished game build.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/build-26.4-src.yml"
+      - "tools/**"
+      - "patcher/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-26.4-src
+  cancel-in-progress: false
+
+env:
+  MC_26_4_URL: "https://piston-data.mojang.com/v1/objects/c51ee711a01fe08367403248f57ab6be85b372ac/client.jar"
+  MC_26_4_SHA1: "c51ee711a01fe08367403248f57ab6be85b372ac"
+  MC_26_4_SHA256: "32a48281531d930e37901a7dda4bfa945f4ad92cbd3bd00308bfcc63a52809a1"
+  MC_26_2_URL: "https://piston-data.mojang.com/v1/objects/2dc72797acbc1b63fc16a11c4ac393605f453754/client.jar"
+  MC_26_2_SHA256: "40896ee9f1e2bec3c934daac7e93d41e9e3d9c2f8ae0ca366d52ffbfd1afa290"
+  SETUP_KIT_URL: "https://eaglercraft-26-2-u1-cdn.u2471966200.workers.dev/Eaglercraft-26.2-u2-Setup.jar"
+  SETUP_KIT_SHA256: "d8e7240fba804249eae5706a6641b3fbd783a4c09923d31d4ee4c6386a273587"
+  BUNDLE_26_2_SHA256: "1d7de4b80e60e1dd8516ad658c644dacac51ea5e8e042fa50e4a935be8af8631"
+  SKELETON_SHA256: "b4aaa8441cd90b77e9f3a9d687a00b29327b291233d605cf3b7bea5c0f573044"
+  SOUNDS_EPK_SHA256: "94bc8bfcf4132c52c6d5f61f3f92e50532a6fad1f5bc901ee25a462db8ba4fc6"
+  MUSIC_EPK_SHA256: "f01cdaf62a9686438998b11ffed5407a1b890e14960c63f71b57401d02216a4e"
+  EAGLER_26_4_FILE_PAGE: "https://www.mediafire.com/file/qa35hgcyic0n0rs/EaglercraftX_26.4_WASM-GC_Offline_Download.html/file"
+  EAGLER_26_4_HTML_SHA256: "5b8ded12a67ec05d154d40dc388bf4bef893cc1307bdea3726fe388266f12dd8"
+  EAGLER_TOOLS_URL: "https://raw.githubusercontent.com/lax1dude/eagler-binary-tools/main/EaglerBinaryTools.jar"
+  EAGLER_TOOLS_SHA256: "b511e114967ae8302c851d2bab995f63c8d29706bc784dba83be0d8ff8df8b15"
+
+jobs:
+  build-src:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Java 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Set up Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Show tool versions and disk
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$JAVA_HOME_17_X64/bin/java" -version
+          "$JAVA_HOME_25_X64/bin/java" -version
+          node --version
+          npm --version
+          python3 --version
+          df -h / /home/runner /tmp
+
+      - name: Download 26.2 and 26.4.1 client JARs
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build-inputs
+          curl --fail --location --retry 5 --retry-all-errors "$MC_26_2_URL" -o build-inputs/client-26.2.jar
+          curl --fail --location --retry 5 --retry-all-errors "$MC_26_4_URL" -o build-inputs/client-26.4.jar
+          echo "${MC_26_2_SHA256}  build-inputs/client-26.2.jar" | sha256sum -c -
+          echo "${MC_26_4_SHA256}  build-inputs/client-26.4.jar" | sha256sum -c -
+          echo "${MC_26_4_SHA1}  build-inputs/client-26.4.jar" | sha1sum -c -
+
+      - name: Download and unpack 26.2 u2 Setup kit
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 5 --retry-all-errors "$SETUP_KIT_URL" -o build-inputs/u2-setup.jar
+          echo "${SETUP_KIT_SHA256}  build-inputs/u2-setup.jar" | sha256sum -c -
+          unzip -q -o build-inputs/u2-setup.jar portable-kit.zip -d build-inputs
+          mkdir -p kit
+          unzip -q -o build-inputs/portable-kit.zip -d kit
+          echo "${BUNDLE_26_2_SHA256}  kit/source-patch-bundle.zip" | sha256sum -c -
+          echo "${SKELETON_SHA256}  kit/project-skeleton-v5-teavm-runtime-verified.zip" | sha256sum -c -
+          echo "${SOUNDS_EPK_SHA256}  kit/inputs/sounds.epk" | sha256sum -c -
+          echo "${MUSIC_EPK_SHA256}  kit/inputs/music.epk" | sha256sum -c -
+
+      - name: Download 26.4 offline HTML and extract 26.4 EPK
+        shell: bash
+        run: |
+          set -euo pipefail
+          direct="$(curl -sL --max-time 60 -A 'Mozilla/5.0' "$EAGLER_26_4_FILE_PAGE" \
+            | grep -oE 'https://download[0-9]*\.mediafire\.com/[^"]+' | head -n 1 || true)"
+          if [ -z "$direct" ]; then
+            echo "::error::Could not resolve the MediaFire direct link for the 26.4 offline HTML"
+            exit 1
+          fi
+          curl --fail --location --retry 5 --retry-all-errors "$direct" -o build-inputs/eagler-26.4-offline.html
+          echo "${EAGLER_26_4_HTML_SHA256}  build-inputs/eagler-26.4-offline.html" | sha256sum -c -
+          python3 tools/extract_26_4_epk.py build-inputs/eagler-26.4-offline.html --out-dir build-inputs/26.4-epk
+
+      - name: Build 26.2 patcher CLI (pre-port)
+        shell: bash
+        working-directory: patcher/java-cli
+        run: |
+          set -euo pipefail
+          chmod +x build.sh run.sh
+          ./build.sh
+
+      - name: Port 26.2 source patches to 26.4.1 and update patcher pins
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/port_26_4.py \
+            --client-26-2 build-inputs/client-26.2.jar \
+            --client-26-4 build-inputs/client-26.4.jar \
+            --bundle-26-2 kit/source-patch-bundle.zip \
+            --vineflower kit/inputs/vineflower-1.12.0.jar \
+            --java17 "$JAVA_HOME_17_X64/bin/java" \
+            --heap-mib 4096 \
+            --work build/port \
+            --out-bundle build-inputs/26.4-source-patch-bundle.zip \
+            --patcher-dir patcher/java-cli/src/main/java/com/eaglercraft/patcher \
+            --report build/port/port-report.json
+          python3 - <<'PY'
+          import json, os
+          report = json.load(open('build/port/port-report.json'))
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
+              out.write(f"bundle_sha={report['bundle']['sha256']}\n")
+              out.write(f"conflicts={report['merge']['conflict_count']}\n")
+          print(json.dumps(report, indent=2))
+          PY
+        id: port
+
+      - name: Rebuild patcher CLI with 26.4 pins
+        shell: bash
+        working-directory: patcher/java-cli
+        run: ./build.sh
+
+      - name: Extract 26.4 assets.epk into an asset tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 5 --retry-all-errors "$EAGLER_TOOLS_URL" -o build-inputs/EaglerBinaryTools.jar
+          echo "${EAGLER_TOOLS_SHA256}  build-inputs/EaglerBinaryTools.jar" | sha256sum -c -
+          mkdir -p build/26.4-epk/assets-extracted
+          "$JAVA_HOME_17_X64/bin/java" -Xmx2g -jar build-inputs/EaglerBinaryTools.jar \
+            epkdecompiler build-inputs/26.4-epk/assets.epk build/26.4-epk/assets-extracted
+          find build/26.4-epk/assets-extracted -type f | wc -l
+
+      - name: Create 26.4 SRC with the 26.2 patcher (create-dev)
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf project-26.4
+          "$JAVA_HOME_25_X64/bin/java" -Xmx2g -jar patcher/java-cli/build/eaglercraft-26.2-java-cli.jar create-dev \
+            --jar build-inputs/client-26.4.jar \
+            --output project-26.4 \
+            --vineflower kit/inputs/vineflower-1.12.0.jar \
+            --java17 "$JAVA_HOME_17_X64/bin/java" \
+            --patch-bundle build-inputs/26.4-source-patch-bundle.zip \
+            --expected-bundle-sha256 "${{ steps.port.outputs.bundle_sha }}" \
+            --project-skeleton kit/project-skeleton-v5-teavm-runtime-verified.zip \
+            --expected-skeleton-sha256 "${SKELETON_SHA256}" \
+            --timeout-seconds 3600
+          test -f project-26.4/receipt.json
+          test -d project-26.4/game/src/main/java
+          find project-26.4/game/src/main/java -name '*.java' | wc -l
+
+      - name: Seed 26.4 resources (client JAR + 26.4 EPK assets)
+        shell: bash
+        run: |
+          set -euo pipefail
+          res=project-26.4/game/src/main/resources
+          mkdir -p "$res"
+          unzip -q -o build-inputs/client-26.4.jar 'assets/*' 'data/*' 'pack.png' -d "$res"
+          mkdir -p "$res/assets"
+          cp -a build/26.4-epk/assets-extracted/assets/. "$res/assets/"
+          cp build-inputs/26.4-epk/lang.tmp.epk "$res/lang.tmp.epk"
+          find "$res" -type f | wc -l
+
+      - name: Update 26.4.1 library dependencies in game/build.gradle.kts
+        shell: bash
+        run: |
+          set -euo pipefail
+          unzip -q -o -p build-inputs/client-26.4.jar version.json > build-inputs/26.4.1.json
+          python3 tools/update_gradle_deps.py build-inputs/26.4.1.json project-26.4/game/build.gradle.kts
+
+      - name: Upload 26.4 SRC project and port report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eaglercraft-26.4-src
+          path: |
+            project-26.4/
+            build/port/port-report.json
+            build/port/vineflower-26.2.log
+            build/port/vineflower-26.4.log
+            build-inputs/26.4-source-patch-bundle.zip
+            build-inputs/26.4-epk/assets.epk
+            build-inputs/26.4-epk/lang.tmp.epk
+          retention-days: 14
+          if-no-files-found: warning
+
+      - name: Compile 26.4 game Java (diagnostic)
+        id: compile
+        continue-on-error: true
+        shell: bash
+        env:
+          JAVA_HOME: ${{ env.JAVA_HOME_25_X64 }}
+        run: |
+          set -euo pipefail
+          chmod +x project-26.4/gradlew
+          cd project-26.4
+          ./gradlew :game:compileJava --console=plain --no-daemon --stacktrace
+
+      - name: Attempt standalone 26.4 HTML build (diagnostic)
+        id: html
+        if: steps.compile.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        env:
+          JAVA_HOME: ${{ env.JAVA_HOME_25_X64 }}
+          EAGLER_BUILD_CAP_MIB: "13312"
+          EAGLER_LINK_CAP_MIB: "13312"
+          EAGLER_LINK_HEAP_MIB: "11264"
+          EAGLER_SERVER_LINK_CAP_MIB: "13312"
+          EAGLER_SERVER_LINK_HEAP_MIB: "11264"
+          EAGLER_BUILD_XMX_MIB: "11264"
+        run: |
+          set -euo pipefail
+          cd project-26.4
+          mkdir -p target_teavm/build/web target_teavm_wasm_gc/build/web
+          cp ../kit/inputs/sounds.epk target_teavm/build/web/sounds.epk
+          cp ../kit/inputs/music.epk target_teavm/build/web/music.epk
+          cp ../kit/inputs/sounds.epk target_teavm_wasm_gc/build/web/sounds.epk
+          npm ci --ignore-scripts --no-audit --no-fund
+          mkdir -p ../release-26.4
+          node wasm-toolchain/build-single-html.js \
+            --output ../release-26.4/eaglercraft-26.4-src.html \
+            --music-pack-output ../release-26.4/eaglercraft-26.4-music-resource-pack.zip
+          ls -la ../release-26.4
+
+      - name: Upload standalone HTML if it was produced
+        if: always() && hashFiles('release-26.4/*') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: eaglercraft-26.4-standalone
+          path: release-26.4/
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## Eaglercraft 26.4 SRC build"
+            echo
+            echo "- Port merge conflicts: \`${{ steps.port.outputs.conflicts }}\` (see \`port-report.json\` in the artifact)"
+            echo "- Patcher create-dev: see the 'Create 26.4 SRC' step"
+            echo "- Java compile: \`${{ steps.compile.outcome }}\`"
+            echo "- Standalone HTML: \`${{ steps.html.outcome }}\`"
+            echo
+            if [ -f project-26.4/receipt.json ]; then
+              echo '```json'
+              head -c 4000 project-26.4/receipt.json
+              echo
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

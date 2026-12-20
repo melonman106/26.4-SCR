@@ -1,0 +1,45 @@
+# Eaglercraft 26.4 SRC workflow
+
+`.github/workflows/build-26.4-src.yml` makes a Minecraft 26.4.1 Eaglercraft
+source project (SRC) from these inputs:
+
+| Input | Source |
+| --- | --- |
+| Minecraft 26.4.1 client JAR | `piston-data.mojang.com` object `c51ee711...` (SHA-1 pinned) |
+| Minecraft 26.2 client JAR | `piston-data.mojang.com` object `2dc72797...` (needed to rebuild the 26.2 patched baseline) |
+| 26.4 offline client HTML | MediaFire `qa35hgcyic0n0rs` (the 26.4 EPK source) |
+| 26.2 u2 patcher and inputs | this repository plus the pinned `Eaglercraft-26.2-u2-Setup.jar` kit |
+
+## What the workflow does
+
+1. Downloads the inputs and verifies their hashes.
+2. `tools/extract_26_4_epk.py` decodes the EPW inside the 26.4 offline HTML and
+   decompresses `assets.epk` and `lang.tmp.epk`.
+3. `tools/port_26_4.py` decompiles the 26.2 and 26.4.1 JARs with Vineflower,
+   rebuilds the accepted 26.2 patched source from the 26.2 source-patch bundle,
+   and three-way merges those patches onto the 26.4.1 source (`git merge-file`).
+   It then exports a new 26.4 source-patch bundle and updates the patcher's
+   pinned constants in `Main.java` and `PatchEngine.java`:
+   client JAR size/SHA-1/SHA-256, `version.json` patterns, decompiled baseline
+   manifest digest and file count, and the bundle SHA-256.
+4. Rebuilds the patcher CLI and runs `create-dev` against the 26.4.1 JAR and the
+   new 26.4 bundle. The output is the 26.4 SRC in `project-26.4/`.
+5. Adds resources from the 26.4.1 JAR and the 26.4 EPK asset tree, and updates
+   `game/build.gradle.kts` library versions from the 26.4.1 version JSON.
+6. Runs `:game:compileJava` as a diagnostic. If it passes, it attempts a
+   standalone HTML build with the skeleton's own builder.
+
+Artifacts: `eaglercraft-26.4-src` (the SRC project, port report, 26.4 bundle,
+26.4 EPK files) and, when produced, `eaglercraft-26.4-standalone`.
+
+## Limits
+
+- The 26.2 patcher only accepts the exact 26.2 client JAR and bundle. The
+  workflow removes that pin gate by computing the 26.4.1 values, but the game
+  changes between 26.2 and 26.4.1 are not zero: `port-report.json` lists every
+  file whose merge conflicted. Those files keep standard conflict markers and
+  must be fixed by hand.
+- The 26.2 resource overlay is not used for 26.4 (it is pinned to the 26.2
+  JAR). Resources come from the 26.4.1 client JAR plus the extracted 26.4 EPK.
+- The compile and HTML steps are diagnostic. A failed compile is expected if
+  conflicts remain or if the 26.2 platform code needs API updates for 26.4.1.
