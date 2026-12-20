@@ -248,7 +248,8 @@ jobs:
           chmod +x project-26.4/gradlew
           cd project-26.4
           set +e
-          ./gradlew :game:compileJava --console=plain --no-daemon 2>&1 | tee ../compile.log
+          # 26.4 libraries ship Java 25 class files; the skeleton defaults to --release 24 for TeaVM.
+          ./gradlew :game:compileJava -PeaglerJavaRelease=25 --console=plain --no-daemon 2>&1 | tee ../compile.log
           rc=${PIPESTATUS[0]}
           set -e
           if [ "$rc" -ne 0 ]; then
@@ -279,6 +280,7 @@ jobs:
           EAGLER_SERVER_LINK_CAP_MIB: "13312"
           EAGLER_SERVER_LINK_HEAP_MIB: "11264"
           EAGLER_BUILD_XMX_MIB: "11264"
+          ORG_GRADLE_PROJECT_eaglerJavaRelease: "25"
         run: |
           set -euo pipefail
           cd project-26.4
