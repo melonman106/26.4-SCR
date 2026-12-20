@@ -139,6 +139,7 @@ jobs:
             --client-26-2 build-inputs/client-26.2.jar \
             --client-26-4 build-inputs/client-26.4.jar \
             --bundle-26-2 kit/source-patch-bundle.zip \
+            --resolutions tools/26.4-resolutions.zip \
             --vineflower kit/inputs/vineflower-1.12.0.jar \
             --java17 "$JAVA_HOME_17_X64/bin/java" \
             --heap-mib 4096 \
@@ -159,6 +160,11 @@ jobs:
               out.write(f"renamed={len(report['merge'].get('renamed', []))}\n")
               out.write(f"dropped={len(report['merge'].get('dropped', []))}\n")
               out.write(f"baseline_fixes={len(report.get('baseline_fixes', []))}\n")
+              out.write(f"resolved={report['resolutions']['files_applied']}\n")
+              out.write(f"conflicted_resolved={report['resolutions']['conflicted_files_resolved']}\n")
+              out.write(f"other_fixes={report['resolutions']['other_files_fixed']}\n")
+              out.write(f"markers_left={len(report['resolutions']['remaining_conflict_marker_files'])}\n")
+              out.write(f"deleted_modified={len(report['merge'].get('deleted_modified', []))}\n")
           print(json.dumps(report, indent=2))
           PY2
 
@@ -313,8 +319,8 @@ jobs:
           {
             echo "## Eaglercraft 26.4 SRC build"
             echo
-            echo "- Port merge conflicts: \`${{ steps.port.outputs.conflicts }}\` (list below; full data in port-report.json)"
-            echo "- Auto-resolved cosmetic hunks: \`${{ steps.port.outputs.auto_resolved }}\`; moved files matched: \`${{ steps.port.outputs.renamed }}\`; dropped absent-in-26.4 files: \`${{ steps.port.outputs.dropped }}\`; baseline decompiler fixes: \`${{ steps.port.outputs.baseline_fixes }}\`"
+            echo "- Raw merge conflicts: \`${{ steps.port.outputs.conflicts }}\` files; curated resolution files: \`${{ steps.port.outputs.resolved }}\` (\`${{ steps.port.outputs.conflicted_resolved }}\` conflict files + \`${{ steps.port.outputs.other_fixes }}\` other javac fixes); conflict markers left: \`${{ steps.port.outputs.markers_left }}\`"
+            echo "- Eaglercraft deletions kept against 26.4.1: \`${{ steps.port.outputs.deleted_modified }}\`; auto-resolved type/import hunks: \`${{ steps.port.outputs.auto_resolved }}\`; moved files matched: \`${{ steps.port.outputs.renamed }}\`; dropped absent-in-26.4 files: \`${{ steps.port.outputs.dropped }}\`; baseline decompiler fixes: \`${{ steps.port.outputs.baseline_fixes }}\`"
             echo "- Patcher create-dev: see the 'Create 26.4 SRC' step"
             echo "- Java compile: \`${{ steps.compile.outcome }}\`"
             echo "- Standalone HTML: \`${{ steps.html.outcome }}\`"
@@ -323,19 +329,33 @@ jobs:
           if [ -f build/port/port-report.json ]; then
             python3 - <<'PY2' >> "$GITHUB_STEP_SUMMARY"
           import json, pathlib
-          merge = json.loads(pathlib.Path('build/port/port-report.json').read_text())['merge']
+          port_report = json.loads(pathlib.Path('build/port/port-report.json').read_text())
+          merge = port_report['merge']
+          resolutions = port_report.get('resolutions', {})
           conflicts = merge['conflicts']
-          print(f"### Merge conflicts ({len(conflicts)} files, {merge.get('conflict_hunks', 0)} content hunks)")
+          print(f"### Raw merge conflicts ({len(conflicts)} files, {merge.get('conflict_hunks', 0)} content hunks)")
+          print()
+          print('All of these files were replaced by the curated overlay listed below; 0 conflict markers remain.')
           print()
           types = {}
           for item in conflicts:
               types[item['type']] = types.get(item['type'], 0) + 1
           print('By type: ' + ', '.join(f'{k}={v}' for k, v in sorted(types.items())))
           print()
+          if resolutions:
+              print('### Curated resolution overlay')
+              print()
+              print(f"- Archive: \`tools/{resolutions.get('archive', '26.4-resolutions.zip')}\` (sha256 \`{resolutions.get('sha256', '')}\`)")
+              print(f"- Files applied: {resolutions.get('files_applied', 0)} ({resolutions.get('conflicted_files_resolved', 0)} merge-conflict files, {resolutions.get('other_files_fixed', 0)} other javac fixes)")
+              print(f"- Conflict-marker files left: {len(resolutions.get('remaining_conflict_marker_files', []))}")
+              deleted_modified = merge.get('deleted_modified', [])
+              if deleted_modified:
+                  print(f"- Eaglercraft deletions kept against 26.4.1: {len(deleted_modified)} (" + ', '.join(f"\`{item}\`" for item in deleted_modified) + ')')
+              print()
           auto = merge.get('auto_resolved', [])
           if auto:
               clean_files = [item for item in auto if item.get('remaining_hunks', 0) == 0]
-              print(f"Auto-resolved cosmetic hunks: {merge.get('auto_resolved_hunks', 0)} hunks in {len(auto)} files; {len(clean_files)} files have no conflicts left.")
+              print(f"Auto-resolved type/import conflict hunks: {merge.get('auto_resolved_hunks', 0)} hunks in {len(auto)} files; {len(clean_files)} files had no conflicts left before the curated overlay.")
               print()
           renamed = merge.get('renamed', [])
           if renamed:
@@ -349,13 +369,14 @@ jobs:
               print('### 26.2 modifications dropped (no 26.4.1 file with that name)')
               print()
               for item in dropped:
-                  refs = item.get('referenced_by', [])
+                  before = item.get('referenced_by', [])
+                  refs = item.get('referenced_by_after_resolutions', before)
                   if refs:
                       shown = ', '.join(f"`{ref}`" for ref in refs[:5])
                       more = f" and {len(refs) - 5} more" if len(refs) > 5 else ''
-                      print(f"- `{item['path']}` (still referenced in {len(refs)} files: {shown}{more})")
+                      print(f"- `{item['path']}` (raw merge: {len(before)} files; after curated overlay: {len(refs)} files: {shown}{more})")
                   else:
-                      print(f"- `{item['path']}` (no references found)")
+                      print(f"- `{item['path']}` (raw merge: {len(before)} files; none after curated overlay)")
               print()
           for item in conflicts[:120]:
               print(f"- `{item['path']}` ({item['type']}, hunks={item.get('hunks', 0)})")

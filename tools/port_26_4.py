@@ -8,14 +8,18 @@ Steps:
      produces the accepted 26.2 Eaglercraft game source.
   3. Three-way merge every patched file onto the decompiled 26.4.1 source
      (git merge-file: ours = 26.4.1, base = 26.2, theirs = patched 26.2).
-     Conflicts are kept with markers and listed in the report.
+     Type/import-only hunks are auto-resolved.  Files still different from
+     26.4.1 are replaced from the curated overlay
+     (tools/26.4-resolutions.zip), which resolves the raw conflicts and the
+     javac errors in the merged 26.4 tree.
   4. Export the merged tree as a 26.4 source patch bundle in the patcher's own
      bundle format (patcher/source-patches/export_source_patches.py).
   5. Update the patcher's pinned constants (client JAR identity, version.json
      patterns, decompiled baseline manifest digest/count, bundle SHA-256) so
      the existing patcher runs against the 26.4.1 client JAR and bundle.
 
-This is a mechanical port.  Conflicts and compile errors must be reviewed.
+The raw merge conflicts are listed in the report, and the curated overlay
+verifies that no conflict markers remain in the merged tree.
 """
 
 from __future__ import annotations
@@ -32,7 +36,7 @@ import sys
 import time
 import zipfile
 from collections import defaultdict
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "patcher" / "source-patches"))
@@ -569,6 +573,76 @@ def apply_decompiler_fixes(merged_root: Path) -> list[str]:
     return fixed
 
 
+def has_conflict_markers(text: str) -> bool:
+    """Return True when text has a real git conflict marker line."""
+    for line in text.splitlines():
+        if line.startswith(("<<<<<<<", "|||||||", ">>>>>>>")):
+            return True
+        if line.rstrip("\r") == "=======":
+            return True
+    return False
+
+
+def scan_class_references(root: Path, class_name: str) -> list[str]:
+    pattern = re.compile(rf"\b{re.escape(class_name)}\b")
+    found: list[str] = []
+    for current, _dirs, files in os.walk(root):
+        current_path = Path(current)
+        for file_name in files:
+            if not file_name.endswith(".java"):
+                continue
+            source_path = current_path / file_name
+            text = source_path.read_text(encoding="utf-8", errors="replace")
+            if pattern.search(text):
+                found.append(source_path.relative_to(root).as_posix())
+    return sorted(found)
+
+
+def apply_resolutions(merged_root: Path, archive_path: Path) -> dict:
+    """Overlay the curated 26.4 sources that resolve conflicts and javac errors."""
+    if not archive_path.exists():
+        raise SystemExit(f"ERROR: resolution archive not found: {archive_path}")
+    archive_sha = sha256_file(archive_path)
+    applied: list[str] = []
+    with zipfile.ZipFile(archive_path) as archive:
+        for info in sorted(archive.infolist(), key=lambda item: item.filename):
+            if info.is_dir():
+                continue
+            name = info.filename
+            parts = PurePosixPath(name).parts
+            if not name.endswith(".java") or name.startswith("/") or ".." in parts or "\\" in name:
+                raise SystemExit(f"ERROR: unsafe or non-Java entry in resolution archive: {name}")
+            text = archive.read(info).decode("utf-8")
+            if has_conflict_markers(text):
+                raise SystemExit(f"ERROR: resolution file still has conflict markers: {name}")
+            target = merged_root.joinpath(*parts)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text, encoding="utf-8")
+            applied.append(name)
+    remaining: list[str] = []
+    for current, _dirs, files in os.walk(merged_root):
+        current_path = Path(current)
+        for file_name in files:
+            if not file_name.endswith(".java"):
+                continue
+            source_path = current_path / file_name
+            text = source_path.read_text(encoding="utf-8", errors="replace")
+            if has_conflict_markers(text):
+                remaining.append(source_path.relative_to(merged_root).as_posix())
+    if remaining:
+        raise SystemExit(
+            f"ERROR: {len(remaining)} Java files still contain conflict markers after overlay: "
+            + ", ".join(remaining[:10]))
+    log(f"applied {len(applied)} curated resolution files; 0 conflict markers remain")
+    return {
+        "archive": archive_path.name,
+        "sha256": archive_sha,
+        "files_applied": len(applied),
+        "applied_files": applied,
+        "remaining_conflict_marker_files": remaining,
+    }
+
+
 def three_way_merge(base_26_2: Path, final_26_2: Path, base_26_4: Path,
                     merged_26_4: Path, bundle: Path) -> dict:
     if merged_26_4.exists():
@@ -590,6 +664,7 @@ def three_way_merge(base_26_2: Path, final_26_2: Path, base_26_4: Path,
     clean = 0
     identical_base = 0
     conflicts: list[dict] = []
+    deleted_modified: list[str] = []
     dropped: list[dict] = []
     renamed: list[dict] = []
     auto_resolved: list[dict] = []
@@ -610,8 +685,10 @@ def three_way_merge(base_26_2: Path, final_26_2: Path, base_26_4: Path,
                     target.unlink()
                     clean += 1
                 else:
+                    # Eaglercraft removed the file (for example telemetry); keep
+                    # the deletion even if 26.4.1 still has the file.
                     target.unlink()
-                    conflicts.append({"path": relative, "type": "delete-modified", "hunks": 1})
+                    deleted_modified.append(relative)
             continue
 
         final_bytes = final_file.read_bytes()
@@ -727,6 +804,7 @@ def three_way_merge(base_26_2: Path, final_26_2: Path, base_26_4: Path,
         "conflict_count": len(conflicts),
         "conflict_hunks": sum(item["hunks"] for item in conflicts if item["type"] == "content"),
         "conflicts": conflicts,
+        "deleted_modified": deleted_modified,
         "add_over_existing": add_over_existing,
         "auto_resolved_hunks": auto_resolved_hunks,
         "auto_resolved": auto_resolved,
@@ -735,6 +813,7 @@ def three_way_merge(base_26_2: Path, final_26_2: Path, base_26_4: Path,
     }
     log(f"merge complete: clean={clean} identical_base={identical_base} "
         f"conflicts={len(conflicts)} (content hunks={result['conflict_hunks']}) "
+        f"deleted_modified={len(deleted_modified)} "
         f"auto_resolved_hunks={auto_resolved_hunks} renamed={len(renamed)} dropped={len(dropped)}")
     return result
 
@@ -783,6 +862,8 @@ def main() -> int:
     parser.add_argument("--patcher-dir", type=Path, required=True,
                         help="patcher/java-cli/src/main/java/com/eaglercraft/patcher")
     parser.add_argument("--report", type=Path, required=True)
+    parser.add_argument("--resolutions", type=Path, required=True,
+                        help="curated 26.4 Java overlay archive (tools/26.4-resolutions.zip)")
     parser.add_argument("--heap-mib", type=int, default=4096)
     args = parser.parse_args()
 
@@ -811,6 +892,18 @@ def main() -> int:
     merged = work / "java-26.4-patched"
     merge_result = three_way_merge(base_26_2, final_26_2, base_26_4, merged, args.bundle_26_2)
     baseline_fixes = apply_decompiler_fixes(merged)
+    resolutions = apply_resolutions(merged, args.resolutions)
+    conflicted_paths = {
+        item["path"] for item in merge_result["conflicts"]
+        if item["type"] in ("content", "add-over-existing", "missing-26.2-base")
+    }
+    applied_set = set(resolutions["applied_files"])
+    resolutions["conflicted_files_resolved"] = len(applied_set & conflicted_paths)
+    resolutions["other_files_fixed"] = len(applied_set - conflicted_paths)
+    log(f"curated resolutions: {resolutions['conflicted_files_resolved']} merge-conflict files, "
+        f"{resolutions['other_files_fixed']} other javac fixes")
+    for item in merge_result["dropped"]:
+        item["referenced_by_after_resolutions"] = scan_class_references(merged, Path(item["path"]).stem)
 
     # 4. Export the 26.4 bundle in the patcher's format.
     args.out_bundle.parent.mkdir(parents=True, exist_ok=True)
@@ -873,8 +966,9 @@ def main() -> int:
     log("updated patcher pins: Main.java, PatchEngine.java")
 
     report = {
-        "status": "ported-mechanically",
+        "status": "ported-with-resolutions",
         "baseline_fixes": baseline_fixes,
+        "resolutions": resolutions,
         "client_26_4": {
             "size": client_26_4_size, "sha1": client_26_4_sha1, "sha256": client_26_4_sha256,
             "version_id": version_id, "world_version": world_version,
@@ -894,8 +988,9 @@ def main() -> int:
     args.report.write_text(json.dumps(report, indent=2), encoding="utf-8")
     log(f"report written: {args.report}")
     if merge_result["conflict_count"]:
-        log(f"NOTE: {merge_result['conflict_count']} files have merge conflicts; "
-            "the patched source keeps standard conflict markers")
+        log(f"NOTE: {merge_result['conflict_count']} raw merge conflicts were resolved by the curated overlay "
+            f"({resolutions['conflicted_files_resolved']} conflict files, "
+            f"{resolutions['other_files_fixed']} other javac fixes)")
     return 0
 
 
