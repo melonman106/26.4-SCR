@@ -31,6 +31,8 @@ env:
   MC_26_4_URL: "https://piston-data.mojang.com/v1/objects/c51ee711a01fe08367403248f57ab6be85b372ac/client.jar"
   MC_26_4_SHA1: "c51ee711a01fe08367403248f57ab6be85b372ac"
   MC_26_4_SHA256: "32a48281531d930e37901a7dda4bfa945f4ad92cbd3bd00308bfcc63a52809a1"
+  MC_26_4_VERSION_JSON_URL: "https://piston-meta.mojang.com/v1/packages/2e78ccd27d8b41f8450ba452a9d47689ee544578/26.4.1.json"
+  MC_26_4_VERSION_JSON_SHA1: "2e78ccd27d8b41f8450ba452a9d47689ee544578"
   MC_26_2_URL: "https://piston-data.mojang.com/v1/objects/2dc72797acbc1b63fc16a11c4ac393605f453754/client.jar"
   MC_26_2_SHA256: "40896ee9f1e2bec3c934daac7e93d41e9e3d9c2f8ae0ca366d52ffbfd1afa290"
   SETUP_KIT_URL: "https://eaglercraft-26-2-u1-cdn.u2471966200.workers.dev/Eaglercraft-26.2-u2-Setup.jar"
@@ -210,8 +212,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          unzip -q -o -p build-inputs/client-26.4.jar version.json > build-inputs/26.4.1.json
+          # The version.json inside client.jar lists no libraries; use the launcher version JSON.
+          curl --fail --location --retry 5 --retry-all-errors "$MC_26_4_VERSION_JSON_URL" -o build-inputs/26.4.1.json
+          echo "${MC_26_4_VERSION_JSON_SHA1}  build-inputs/26.4.1.json" | sha1sum -c -
           python3 tools/update_gradle_deps.py build-inputs/26.4.1.json project-26.4/game/build.gradle.kts
+          sed -n '1,110p' project-26.4/game/build.gradle.kts
 
       - name: Upload 26.4 SRC project and port report
         if: always()
@@ -220,6 +225,7 @@ jobs:
           name: eaglercraft-26.4-src
           path: |
             project-26.4/
+            compile.log
             build/port/port-report.json
             build/port/port.log
             build/port/vineflower-26.2.log
@@ -241,7 +247,15 @@ jobs:
           set -euo pipefail
           chmod +x project-26.4/gradlew
           cd project-26.4
-          ./gradlew :game:compileJava --console=plain --no-daemon --stacktrace
+          set +e
+          ./gradlew :game:compileJava --console=plain --no-daemon 2>&1 | tee ../compile.log
+          rc=${PIPESTATUS[0]}
+          set -e
+          if [ "$rc" -ne 0 ]; then
+            count=$(grep -c -E 'error:|^e: ' ../compile.log || true)
+            echo "::error title=Compile failed (expected while merge conflicts remain)::${count} error lines. First: $(grep -E 'error:|^e: ' ../compile.log | head -n 10 | tr '\n' '|' | sed 's/%/%25/g')"
+          fi
+          exit "$rc"
 
       - name: Attempt standalone 26.4 HTML build (diagnostic)
         id: html
