@@ -21,6 +21,7 @@ This is a mechanical port.  Conflicts and compile errors must be reviewed.
 from __future__ import annotations
 
 import argparse
+import difflib
 import hashlib
 import json
 import os
@@ -318,6 +319,120 @@ def split_diff3_conflicts(text: str) -> list[tuple[str, object]]:
     return segments
 
 
+_JAVA_TOKEN = re.compile(r"[A-Za-z_$][\w$]*|\d+(?:\.\d+)?|[^\s]")
+
+
+def _java_tokens(line: str) -> list[tuple[str, int, int]]:
+    return [(match.group(), match.start(), match.end()) for match in _JAVA_TOKEN.finditer(line)]
+
+
+def _transfer_type_line(base_line: str, theirs_line: str, ours_line: str) -> str | None:
+    """Port type-only insertions from base->theirs onto the 26.4 line.
+
+    Eaglercraft 26.2 added explicit type arguments and casts that make javac's
+    inference work.  When 26.4 changed the same line, this re-applies those
+    insertions at the matching tokens instead of dropping them.
+    """
+    base_tokens = _java_tokens(base_line)
+    theirs_tokens = _java_tokens(theirs_line)
+    matcher = difflib.SequenceMatcher(
+        None, [item[0] for item in base_tokens], [item[0] for item in theirs_tokens], autojunk=False)
+    insertions: list[tuple[int, str]] = []
+    for tag, i1, _i2, j1, j2 in matcher.get_opcodes():
+        if tag == "equal":
+            continue
+        if tag != "insert":
+            return None
+        insertions.append((i1, theirs_line[theirs_tokens[j1][1]:theirs_tokens[j2 - 1][2]]))
+    if not insertions:
+        return ours_line
+    result = ours_line
+    for i1, inserted in insertions:
+        previous = base_tokens[i1 - 1][0] if i1 > 0 else None
+        type_like = (
+            inserted.startswith("<") or (inserted.startswith("(") and inserted.endswith(")"))
+            or previous == "<"
+        )
+        if not type_like:
+            return None
+        ours_tokens = _java_tokens(result)
+        ours_names = [item[0] for item in ours_tokens]
+        position: int | None = None
+        max_context = min(4, i1, len(base_tokens) - i1)
+        for context in range(max_context, 0, -1):
+            anchor = ([item[0] for item in base_tokens[i1 - context:i1]]
+                      + [item[0] for item in base_tokens[i1:i1 + context]])
+            matches = [
+                start + context for start in range(0, len(ours_names) - len(anchor) + 1)
+                if ours_names[start:start + len(anchor)] == anchor
+            ]
+            if len(matches) == 1:
+                position = matches[0]
+                break
+            if len(matches) > 1:
+                target = i1 * len(ours_names) / max(1, len(base_tokens))
+                position = min(matches, key=lambda item: abs(item - target))
+                break
+        if position is None:
+            # Maps.<String, String>newHashMap() became new HashMap() in 26.4.
+            if (
+                inserted.startswith("<") and inserted.endswith(">") and i1 >= 2
+                and base_tokens[i1 - 2][0] == "Maps" and base_tokens[i1 - 1][0] == "."
+                and [item[0] for item in base_tokens[i1:i1 + 3]] == ["newHashMap", "(", ")"]
+                and "new HashMap()" in result
+            ):
+                arguments = inserted[1:-1]
+                result = result.replace("new HashMap()", f"new HashMap<{arguments}>()", 1)
+                continue
+            return None
+        offset = ours_tokens[position][1] if position < len(ours_tokens) else len(result)
+        result = result[:offset] + inserted + result[offset:]
+    return result
+
+
+def _resolve_type_noise_hunk(ours: list[str], base: list[str], theirs: list[str]) -> str:
+    base_lines = [line.rstrip("\n") for line in base]
+    theirs_lines = [line.rstrip("\n") for line in theirs]
+    ours_lines = [line.rstrip("\n") for line in ours]
+    matcher = difflib.SequenceMatcher(
+        None, [" ".join(line.split()) for line in base_lines],
+        [" ".join(line.split()) for line in theirs_lines], autojunk=False)
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag == "equal":
+            continue
+        if tag != "replace" or (i2 - i1) != (j2 - j1):
+            continue
+        for base_index, theirs_index in zip(range(i1, i2), range(j1, j2)):
+            base_line = base_lines[base_index]
+            theirs_line = theirs_lines[theirs_index]
+            base_norm = " ".join(base_line.split())
+            if base_norm == " ".join(theirs_line.split()):
+                continue
+            exact = [index for index, line in enumerate(ours_lines) if " ".join(line.split()) == base_norm]
+            if exact:
+                ours_lines[exact[0]] = theirs_line
+                continue
+            base_tokens = [item[0] for item in _java_tokens(base_line)]
+            scored = []
+            for index, line in enumerate(ours_lines):
+                ours_tokens = [item[0] for item in _java_tokens(line)]
+                ratio = difflib.SequenceMatcher(None, base_tokens, ours_tokens, autojunk=False).ratio()
+                scored.append((ratio, index))
+            scored.sort(reverse=True)
+            if not scored or scored[0][0] < 0.72:
+                continue
+            if len(scored) > 1 and scored[1][0] == scored[0][0]:
+                continue
+            index = scored[0][1]
+            transferred = _transfer_type_line(base_line, theirs_line, ours_lines[index])
+            if transferred is not None:
+                ours_lines[index] = transferred
+    result = "\n".join(ours_lines)
+    if ours and ours[-1].endswith("\n"):
+        result += "\n"
+    return result
+
+
 def auto_resolve_conflicts(text: str) -> tuple[str, int, int]:
     """Resolve conflicts whose Eaglercraft side is type-only or import-only.
 
@@ -332,7 +447,7 @@ def auto_resolve_conflicts(text: str) -> tuple[str, int, int]:
             continue
         ours, base, theirs = payload
         if normalize_type_noise_block(base) == normalize_type_noise_block(theirs):
-            output.extend(ours)
+            output.append(_resolve_type_noise_hunk(ours, base, theirs))
             resolved += 1
         elif (
             _is_import_block(ours) and _is_import_block(base) and _is_import_block(theirs)
@@ -534,7 +649,7 @@ def three_way_merge(base_26_2: Path, final_26_2: Path, base_26_4: Path,
                  str(target), str(base_file), str(final_file)],
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             )
-            if completed.returncode < 0:
+            if completed.returncode < 0 or completed.returncode > 127:
                 raise SystemExit(f"ERROR: git merge-file failed on {relative}: {completed.stderr.decode()}")
             if completed.returncode == 0:
                 target.write_bytes(completed.stdout)
@@ -542,6 +657,9 @@ def three_way_merge(base_26_2: Path, final_26_2: Path, base_26_4: Path,
                 if renamed_entry is not None:
                     renamed_entry["result"] = "clean"
                 continue
+            if not completed.stdout:
+                raise SystemExit(
+                    f"ERROR: git merge-file reported {completed.returncode} conflicts on {relative} but wrote no output")
             resolved_text, resolved_count, remaining_count = auto_resolve_conflicts(
                 completed.stdout.decode("utf-8"))
             target.write_text(resolved_text, encoding="utf-8")
@@ -579,6 +697,29 @@ def three_way_merge(base_26_2: Path, final_26_2: Path, base_26_4: Path,
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(final_bytes)
                 clean += 1
+
+    if dropped:
+        patterns = []
+        for item in dropped:
+            item["referenced_by"] = []
+            class_name = Path(item["path"]).stem
+            patterns.append((re.compile(rf"\b{re.escape(class_name)}\b"), item))
+        for current, _dirs, files in os.walk(merged_26_4):
+            current_path = Path(current)
+            for name in files:
+                if not name.endswith(".java"):
+                    continue
+                source_path = current_path / name
+                try:
+                    text = source_path.read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    continue
+                rel_path = source_path.relative_to(merged_26_4).as_posix()
+                for pattern, item in patterns:
+                    if pattern.search(text):
+                        item["referenced_by"].append(rel_path)
+        for item in dropped:
+            item["referenced_by"] = sorted(set(item["referenced_by"]))
 
     result = {
         "clean": clean,

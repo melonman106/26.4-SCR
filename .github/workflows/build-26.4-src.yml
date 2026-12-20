@@ -349,7 +349,13 @@ jobs:
               print('### 26.2 modifications dropped (no 26.4.1 file with that name)')
               print()
               for item in dropped:
-                  print(f"- `{item['path']}`")
+                  refs = item.get('referenced_by', [])
+                  if refs:
+                      shown = ', '.join(f"`{ref}`" for ref in refs[:5])
+                      more = f" and {len(refs) - 5} more" if len(refs) > 5 else ''
+                      print(f"- `{item['path']}` (still referenced in {len(refs)} files: {shown}{more})")
+                  else:
+                      print(f"- `{item['path']}` (no references found)")
               print()
           for item in conflicts[:120]:
               print(f"- `{item['path']}` ({item['type']}, hunks={item.get('hunks', 0)})")

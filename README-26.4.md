@@ -23,10 +23,13 @@ source project (SRC) from these inputs:
      `com/mojang/blaze3d/opengl/GlBuffer.java` to
      `com/mojang/renderpearl/backend/opengl/GlBuffer.java`) by unique basename;
    - drops 26.2 modifications whose class no longer exists in 26.4.1 instead
-     of writing an old file back into the source tree;
+     of writing an old file back into the source tree, and lists every merged
+     file that still references a dropped class;
    - auto-resolves conflict hunks where the Eaglercraft side only adds explicit
-     generic type arguments, casts, or imports (for example
-     `Maps.<String, String>newHashMap()` or `ImmutableMap.<String, String>builder()`);
+     generic type arguments, casts, or imports. Type additions are applied to
+     the 26.4 code where the same tokens exist (for example
+     `new MinMaxBounds.Bounds<T>(...)` or `new HashMap<String, String>()`);
+     imports are merged with the 26.4 imports;
    - keeps real conflicts as standard markers inside the merged Java files;
    - rewrites two decompiled methods (`VecDeltaCodec.tryEncode(PositionPath)` and
      the uniform-binding loop in `GlCommandEncoder`) where Vineflower 1.12.0
@@ -48,20 +51,25 @@ source project (SRC) from these inputs:
 
 Artifacts: `eaglercraft-26.4-src` (the SRC project, port report, 26.4 bundle,
 26.4 EPK files), `eaglercraft-26.4-compile-log` (the Gradle compile log) and,
-when produced, `eaglercraft-26.4-standalone`. The run summary lists every
-conflicted file and a table of compile errors.
+when produced, `eaglercraft-26.4-standalone`. The run summary lists up to 120
+conflicted files (the full list is in `port-report.json`), moved and dropped
+files, and a table of compile errors.
 
-## Current result (run on commit `756ba29`)
+## Current result (run on commit `c4c72d9`)
 
-- The job finishes green. The port step reports 305 clean merges, 178 files
-  identical to the 26.2 base, and **191 conflicted files (332 conflict hunks)**.
+- The job finishes green. The port step reports 348 clean merges, 178 files
+  identical to the 26.2 base, **136 conflicted files (278 conflict hunks)**,
+  90 auto-resolved type/import hunks, 8 moved files matched, 12 absent-in-26.4
+  files dropped (7 of them still referenced in the merged tree), and 2
+  baseline decompiler fixes.
 - `create-dev` makes `project-26.4/`, resources are seeded, and the artifact is
   uploaded.
 - `:game:compileJava` resolves all 26.4.1 libraries, then `javac` fails on the
-  conflict markers (for example `PoseStack.java:47`). The run annotation shows
-  the total error count and the first error per file; the summary shows the
-  conflict file list and a compile error table; the full log is the
-  `eaglercraft-26.4-compile-log` artifact.
+  remaining conflict markers: 3,499 error lines in 134 files (down from 6,555
+  error lines in 171 files before auto-resolution and the decompiler fixes).
+  The run annotation shows the total error count and the first error per file;
+  the summary shows the conflict file list and a compile error table; the full
+  log is the `eaglercraft-26.4-compile-log` artifact.
 
 ## Limits
 
@@ -69,7 +77,9 @@ conflicted file and a table of compile errors.
   workflow removes that pin gate by computing the 26.4.1 values, but the game
   changes between 26.2 and 26.4.1 are not zero: `port-report.json` lists every
   file whose merge conflicted. Those files keep standard conflict markers and
-  must be fixed by hand.
+  must be fixed by hand. Dropped 26.2 classes that are still referenced (for
+  example `DynamicTexture`, `Crypt`, `GLX`, `GlslPreprocessor`,
+  `MultiplayerOptionsScreen`, and `ImprovedNoise`) need equivalent 26.4 code.
 - The HTML step also passes `-PeaglerJavaRelease=25` (through
   `ORG_GRADLE_PROJECT_eaglerJavaRelease`), so Gradle can resolve the 26.4
   libraries there too. It is not yet checked whether the skeleton's TeaVM 0.13.1
