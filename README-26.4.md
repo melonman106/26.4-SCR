@@ -58,14 +58,26 @@ source project (SRC) from these inputs:
    inside `client.jar` has no library list.
 6. Runs `:game:compileJava` with `-PeaglerJavaRelease=25` (26.4
    `authlib`/`datafixerupper` ship Java 25 class files; the skeleton defaults to
-   release 24 for TeaVM). This step gates the job. If it passes, the workflow
-   builds the standalone HTML client. The client and server link with TeaVM
-   fast-analysis mode (`EAGLER_FAST_ANALYSIS=1`,
-   `EAGLER_SERVER_FAST_ANALYSIS=1`) and the HTML builder writes the log to
-   `html-build.log`.
+   release 24 for TeaVM). This step gates the job.
+7. Runs `tools/verify_26_4_content.py` on the compiled project and the two
+   client JARs. It compares every `public static final` field (name and JVM
+   descriptor) of `Items`, `Blocks` and `EntityTypes` in the compiled project
+   with the official 26.4.1 client JAR, so a missing item, block or mob fails
+   the job. It also checks that every item definition, block state and entity
+   loot table of the 26.4.1 JAR is in the project resources with the models it
+   references, that every item, block and mob has an `en_us.json` name, that
+   the content added since 26.2 is named, and that the 26.4 Deep Freeze
+   Frostbite textures and the new block, Frostbite and Ice Ball sound events
+   with their OGG files exist. The log is saved as `content-check.log` and
+   shown in the job summary, also when the check fails.
+8. If the checks pass, the workflow builds the standalone HTML client. The
+   client and server link with TeaVM fast-analysis mode
+   (`EAGLER_FAST_ANALYSIS=1`, `EAGLER_SERVER_FAST_ANALYSIS=1`) and the HTML
+   builder writes the log to `html-build.log`.
 
 Artifacts: `eaglercraft-26.4-src` (the SRC project, port report, 26.4 bundle,
-26.4 EPK files), `eaglercraft-26.4-compile-log` (the Gradle compile log),
+26.4 EPK files), `eaglercraft-26.4-compile-log` (the Gradle compile log and
+`content-check.log`),
 `eaglercraft-26.4-html-log` (the standalone HTML build log when that step
 runs) and, when produced, `eaglercraft-26.4-standalone`. The run summary lists
 up to 120 raw conflicted files (all resolved by the overlay; full data in
@@ -74,6 +86,25 @@ when the compile fails.
 
 ## Current result
 
+- The SRC contains every item, block and mob of the official 26.4.1 client.
+  `tools/verify_26_4_content.py` found all 1281 `Items`, 936 `Blocks` and 163
+  `EntityTypes` fields identical to the 26.4.1 client JAR (0 missing, 0 type
+  mismatches, 0 extra). It also found all 1686 item definitions, 1313 block
+  states, 110 entity loot tables and their 5146 model references (4027 model
+  files) and 3144 names in the project resources. The content added since
+  26.2, which includes 26.3 and 26.4, is 115 block states, 149 item
+  definitions, 1 entity loot table and 5 entity types (cushion, frostbite,
+  ice_ball, poplar_boat, poplar_chest_boat); its 269 names are present. This
+  includes the 26.4 Deep Freeze content: 25 new blocks (Icicle, Ice Crystal,
+  Brittle Ice, Snow Bricks, Packed Ice Bricks, the calcite set, Chiseled
+  Soulshale), 28 new items (with Ice Ball, Frostbite Spawn Egg and the Flurry
+  music disc), the Frostbite mob and the Ice Ball entity, with the Frostbite
+  textures and 22 new sound files. A local creative world accepted `/give`
+  for Icicle, Ice Crystal, Brittle Ice, Snow Bricks, Packed Ice Bricks,
+  Calcite Pillar and the Flurry disc; `/summon minecraft:frostbite` reported
+  `Summoned new Frostbite` and an entity selector found the Frostbite;
+  `/setblock` placed Ice Crystal and Brittle Ice. The workflow now runs this
+  check after every compile.
 - The port step and the gating `:game:compileJava` step pass for the pinned
   26.2 and 26.4.1 inputs.
 - The overlay applies 136 files and deletes 20 obsolete WebGPU backend files.
