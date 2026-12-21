@@ -88,9 +88,14 @@ when the compile fails.
 - Local verification of the same build: the client boots, creates and joins a
   world, renders terrain and sky with 224 shaders (0 failed), accepts keyboard
   movement and mouse look, shows `W`, `A`, `S`, `D` and `Space` in the
-  tutorial, and saves the world in IndexedDB. On the cloud test browser (AMD
+tutorial, and saves the world in IndexedDB. On the cloud test browser (AMD
   Vega 8, ANGLE D3D11) it ran at about 10-14 FPS; real hardware performance
   was not measured.
+- The WebGL2 backend now caches redundant GL state (texture parameters, sampler
+  unit setup, pipeline state, texture unit bindings) and sets program sampler
+  uniforms once. In a same-world A/B check on the cloud test browser, GL calls
+  per draw fell from about 12.4 to 5.0, with unchanged rendering. That browser
+  stayed GPU-bound at about 5-6 FPS, so no local-hardware FPS gain is claimed.
 
 ## Limits
 
@@ -106,7 +111,9 @@ when the compile fails.
 - The standalone HTML step stays diagnostic (`continue-on-error`). Check its
   outcome and `eaglercraft-26.4-html-log` if the HTML artifact is missing. It
   uses fast-analysis linking for the client and server to fit the runner's
-  memory limit.
+  memory limit. Fast-analysis links stay on TeaVM SIMPLE optimization: FULL
+  optimization with fast analysis produced Wasm that failed validation, so
+  that experiment was reverted.
 - The overlay favors a compiling tree over preserving every Eaglercraft hunk.
   Its manifest marks 21 files as `vanilla-26.4.1-revert`: Eaglercraft changes
   there did not fit the 26.4.1 refactor and pure 26.4.1 code was used (for
