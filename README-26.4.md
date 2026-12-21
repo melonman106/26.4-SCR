@@ -76,10 +76,11 @@ when the compile fails.
 
 - The port step and the gating `:game:compileJava` step pass for the pinned
   26.2 and 26.4.1 inputs.
-- The overlay applies 111 files and removes the obsolete WebGPU backend files.
+- The overlay applies 125 files and removes the obsolete WebGPU backend files.
   It includes all local game fixes (offline authlib, hosted input, worldgen,
   decompiler fixes, debug-log cleanup) plus `KeyboardConstants` SDL scancode
-  mapping and the adapted 26.4 terrain shaders.
+  and SDL keycode mappings, the 26.4.1 version strings and the adapted 26.4
+  terrain shaders.
 - The standalone HTML build produces `release-26.4/eaglercraft-26.4-src.html`.
   GitHub Actions run `50680506118` on commit `6a68411` completed successfully
   and uploaded `eaglercraft-26.4-standalone` (182,213,604 bytes, including the
@@ -96,8 +97,30 @@ tutorial, and saves the world in IndexedDB. On the cloud test browser (AMD
   uniforms once. In a same-world A/B check on the cloud test browser, GL calls
   per draw fell from about 12.4 to 5.0, with unchanged rendering. That browser
   stayed GPU-bound at about 5-6 FPS, so no local-hardware FPS gain is claimed.
+- Version labels and the server handshake now report 26.4.1: the tab title and
+  `projectForkVersion` are `26.4.1 U1` (menu brand `Eaglercraft 26.4.1 U1`),
+  the Eaglercraft handshake and LAN host string send `26.4.1`, and the other
+  `26.2` labels, logs and default build filenames now say `26.4.1`.
+- Keyboard events now carry an SDL keycode in `hostScancode`, so Backspace,
+  Delete, arrows, Home/End, Page Up/Down, F-keys and keypad keys work in text
+  boxes, chat and menu navigation.
+- Singleplayer shutdown no longer deadlocks when quitting from the pause menu:
+  the stop request clears the pause flag that parked the worldgen executor, so
+  saving completes and the worker stops instead of hitting the 30 s timeout.
+- The WebGL2 encoder now skips the uniform loop for clean draws in the same
+  render pass, walks only the newly written uniforms, and caches the
+  element-array buffer binding. This cuts JS-side work per draw; real Chromebook
+  FPS was not measured.
+- Local check of this build: the tab title and menu show `26.4.1 U1`,
+  Backspace edits the profile name and chat input, a saved world loads, the
+  player can die and respawn, and Save and Quit to Title stops the worker in
+  about 2.5 s (no 30 s timeout).
 
 ## Limits
+
+- No server named "ECT" was found in the public Eaglercraft server lists, so no
+  ECT entry was added. Servers that accept the 26.4.1 Eaglercraft handshake can
+  be added under Multiplayer.
 
 - The 26.2 patcher only accepts the exact 26.2 client JAR and bundle. The
   workflow removes that pin gate by computing the 26.4.1 values, but the game
