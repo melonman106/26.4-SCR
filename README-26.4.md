@@ -81,11 +81,17 @@ when the compile fails.
   decompiler fixes, debug-log cleanup) plus `KeyboardConstants` SDL scancode
   and SDL keycode mappings, the 26.4.1 version strings and the adapted 26.4
   terrain shaders.
-- The standalone HTML build produces `release-26.4/eaglercraft-26.4-src.html`.
-  GitHub Actions run `50680506118` on commit `6a68411` completed successfully
-  and uploaded `eaglercraft-26.4-standalone` (182,213,604 bytes, including the
-  HTML client and music resource pack), `eaglercraft-26.4-html-log` and
-  `eaglercraft-26.4-src`.
+- The standalone HTML build produces `release-26.4/eaglercraft-26.4-src.html`
+  and the optional music resource pack. GitHub Actions runs uploaded
+  `eaglercraft-26.4-standalone` (about 182 MB, including the HTML client and
+  music resource pack), `eaglercraft-26.4-html-log` and `eaglercraft-26.4-src`,
+  but the HTML step exited with code 1 after writing both files. The lean size
+  guard in `wasm-toolchain/build-single-html.js` was still 90,000,000 bytes,
+  while the 26.4.1 `assets.epk` (86.5 MB) and `sounds.epk` (25.9 MB) make the
+  q11 HTML 189,985,029 bytes. The step uses `continue-on-error`, so the job
+  still reported success. The overlay now sets the guard to 200,000,000 bytes,
+  about 10 MB of headroom; an HTML with music embedded (about 244 MB) still
+  fails it.
 - Local verification of the same build: the client boots, creates and joins a
   world, renders terrain and sky with 224 shaders (0 failed), accepts keyboard
   movement and mouse look, shows `W`, `A`, `S`, `D` and `Space` in the
