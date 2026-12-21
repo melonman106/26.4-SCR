@@ -1,6 +1,6 @@
-# Eaglercraft 26.2
+# Eaglercraft 26.4
 
-This is a browser build of Minecraft 26.2, with the Java game source and the tools used to compile it to WebAssembly. The main game code is in `game/`; the browser targets and build scripts are in `platform-teavm/`, `target_teavm_wasm_gc/` and `wasm-toolchain/`.
+This is a browser build of Minecraft 26.4, with the Java game source and the tools used to compile it to WebAssembly. The main game code is in `game/`; the browser targets and build scripts are in `platform-teavm/`, `target_teavm_wasm_gc/` and `wasm-toolchain/`.
 
 ## Build
 
