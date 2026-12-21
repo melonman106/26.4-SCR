@@ -76,7 +76,7 @@ when the compile fails.
 
 - The port step and the gating `:game:compileJava` step pass for the pinned
   26.2 and 26.4.1 inputs.
-- The overlay applies 125 files and removes the obsolete WebGPU backend files.
+- The overlay applies 136 files and deletes 20 obsolete WebGPU backend files.
   It includes all local game fixes (offline authlib, hosted input, worldgen,
   decompiler fixes, debug-log cleanup) plus `KeyboardConstants` SDL scancode
   and SDL keycode mappings, the 26.4.1 version strings and the adapted 26.4
@@ -121,12 +121,45 @@ tutorial, and saves the world in IndexedDB. On the cloud test browser (AMD
   Backspace edits the profile name and chat input, a saved world loads, the
   player can die and respawn, and Save and Quit to Title stops the worker in
   about 2.5 s (no 30 s timeout).
+- Joining Minecraft 26.4 servers works through a protocol fallback. The client
+  asks for 26.4.1 (protocol 779) first. If the server rejects it with an
+  `outdated_client`/`Incompatible client` message that names 26.4, or if a 779
+  EaglerX login is closed without a message (a 26.4-only proxy), the client
+  reconnects once with 26.4 (protocol 778) and remembers that protocol in the
+  server entry (`eaglerGameProtocol`, saved only when it is not the native
+  one). A disconnect-stage fallback is allowed once per join until the player
+  is in the world, so contradictory kick messages cannot loop the client. On
+  778 connections the in-game game rules screen applies changes with
+  `/gamerule <id> <value>` because 26.4 reads a resource location in
+  `ServerboundSetGameRulePacket` where 26.4.1 reads a registry id.
+- EaglerX v3+ login and completion `SERVER_ERROR`/`SERVER_DENY_LOGIN` packets
+  carry a `u16` string length. The client used a `u8` length for v4/v5, so a
+  JSON kick message started with a control byte and the required version could
+  not be read. The handshake now decodes the real message, for example
+  `{"translate":"multiplayer.disconnect.outdated_client","with":[{"text":"1.7.2-26.4"}]}`.
+- Registry load error reporting no longer fails on TeaVM: `RegistryDataLoader`
+  and `TextureAtlas` used `printf`/`String.format` with `%n`, which TeaVM's
+  formatter rejects (`UnknownFormatConversionException`). They now use `\n`, so
+  the real registry error is logged.
+- Local browser check of the fallback: on `wss://mc.nsvluna.com` and
+  `wss://fkas.online` the client sent 779, received
+  `outdated_client ... 1.7.2-26.4`, logged `retrying with protocol 778`, and
+  opened a second WebSocket with CLIENT_VERSION protocol 778. The nsvluna 778
+  login then reached registry sync; that limbo server's
+  `minecraft:block_transformer` data sends a Vec3i `offset` as an NBT string
+  (`TAG_String` `\u0000\u0001\u0000`) instead of an int array and the client
+  rejects the entry. `wss://mc.archyverse.org` still joined directly with 779
+  (no retry).
 
 ## Limits
 
 - No server named "ECT" was found in the public Eaglercraft server lists, so no
   ECT entry was added. Servers that accept the 26.4.1 Eaglercraft handshake can
   be added under Multiplayer.
+- The 26.4 fallback was verified up to EaglerX login and (on nsvluna) to
+  registry sync. No public Paper 26.4 world server was available to complete a
+  full 778 join, and `/gamerule` on a 778 connection was not run in-game on an
+  operator account.
 
 - The 26.2 patcher only accepts the exact 26.2 client JAR and bundle. The
   workflow removes that pin gate by computing the 26.4.1 values, but the game
