@@ -1,9 +1,12 @@
 # Eaglercraft 26.4 SRC
 
 This repository builds an Eaglercraft 26.4.1 source project (SRC) and a
-standalone browser client from the official Minecraft 26.4.1 client JAR and the
-Eaglercraft 26.4 offline client files. The build runs in GitHub Actions
-(`.github/workflows/build-26.4-src.yml`).
+standalone browser client from pinned build inputs stored in `inputs/`: the
+official Minecraft 26.4.1 and 26.2 client JARs, the 26.2 u2 Setup kit, the
+26.4.1 library version JSON, EaglerBinaryTools and the 26.4 EPK assets. The
+build runs in GitHub Actions (`.github/workflows/build-26.4-src.yml`) and does
+not download these inputs. (Java and npm build dependencies still come from
+their usual package repositories.)
 
 The game source is not stored in this repository. The workflow makes it on each
 run: it ports the 26.2 Eaglercraft source patches to 26.4.1, creates the source
@@ -15,21 +18,43 @@ checks the 26.4.1 content, and builds one standalone HTML file.
 | Path | Contents |
 | --- | --- |
 | `.github/workflows/build-26.4-src.yml` | CI workflow that builds the 26.4 SRC and the standalone HTML |
+| `inputs/` | Pinned build inputs: client JARs, version JSON, Setup kit, EPK assets and EaglerBinaryTools |
 | `tools/port_26_4.py` | Ports the 26.2 source patches to 26.4.1 and updates the patcher input pins |
 | `tools/26.4-resolutions.zip` | Resolved Java files for the 26.4.1 merge |
 | `tools/26.4-web-overlay.zip` | Web/TeaVM overlay: WebGL2 backend, game bridge files, join, credits and render optimisations, terrain shaders, linker changes |
 | `tools/apply_26_4_web_overlay.py` | Applies the overlay to a generated source project |
-| `tools/extract_26_4_epk.py` | Extracts `assets.epk` and `lang.tmp.epk` from the 26.4 offline HTML |
+| `tools/extract_26_4_epk.py` | Manual helper that extracts `assets.epk` and `lang.tmp.epk` from the 26.4 offline HTML (not used by CI) |
 | `tools/verify_26_4_content.py` | Checks every 26.4.1 item, block, mob and related resource against the official client JAR |
 | `tools/update_gradle_deps.py` | Copies library versions from the official 26.4.1 version JSON into `game/build.gradle.kts` |
 | `patcher/` | Source-reconstruction patcher CLI, source-patch exporter, project skeleton files and release inputs |
 | `wasm-toolchain/` | Standalone HTML packaging helpers |
 | `GUIDE.md` | Guide for the generated game project: build outputs, memory limits, local hosting |
 
+## Stored build inputs
+
+All Minecraft and Eaglercraft inputs needed to rebuild the SRC project and the
+standalone client are kept in `inputs/`. Every file has a pinned hash in the
+workflow.
+
+| Path | Contents |
+| --- | --- |
+| `inputs/client-26.4.jar` | Official Minecraft 26.4.1 client JAR |
+| `inputs/client-26.2.jar` | Official Minecraft 26.2 client JAR used for the source port |
+| `inputs/26.4.1.json` | Official 26.4.1 version JSON for library versions |
+| `inputs/Eaglercraft-26.2-u2-Setup.jar` | Eaglercraft 26.2 u2 Setup kit: patch bundle, project skeleton, Vineflower, `sounds.epk` and `music.epk` |
+| `inputs/EaglerBinaryTools.jar` | EPK decompiler used by the workflow |
+| `inputs/26.4-epk/assets.epk.gz` | Gzip copy of the 26.4 `assets.epk` |
+| `inputs/26.4-epk/lang.tmp.epk` | 26.4 language EPK |
+
+The raw `assets.epk` is 120 MB, above the GitHub 100 MB file limit, so it is
+stored as `assets.epk.gz` (about 83 MB). The workflow unpacks it and checks the
+SHA-256 hash of the raw file. The 125 MB offline HTML is not stored because the
+workflow only needs the EPK files from it.
+
 ## Build with GitHub Actions
 
-Push to `main` (changes under `tools/`, `patcher/` or the workflow file), or
-run the workflow by hand from the Actions tab.
+Push to `main` (changes under `tools/`, `patcher/`, `inputs/` or the workflow
+file), or run the workflow by hand from the Actions tab.
 
 The workflow uses Java 17 for source extraction, Java 25 for compilation and
 Node 24 for packaging. It writes these artifacts:
@@ -45,9 +70,9 @@ outcome and log if the HTML artifact is missing.
 
 ## What the workflow does
 
-1. Downloads the pinned Minecraft 26.4.1 and 26.2 client JARs, the 26.2 u2
-   Setup kit and the 26.4 offline HTML, and checks their hashes.
-2. Extracts the 26.4 EPK asset archives.
+1. Copies the pinned client JARs, version JSON, Setup kit and EPK inputs from
+   `inputs/`, unpacks the Setup kit and the gzipped EPK, and checks every hash.
+2. Extracts the 26.4 EPK asset archives into an asset tree.
 3. Ports the 26.2 source patches to 26.4.1 with Vineflower 1.12.0 and the
    resolution overlay, then exports a 26.4 source-patch bundle.
 4. Runs `create-dev` to make the 26.4 SRC project.

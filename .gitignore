@@ -17,3 +17,6 @@ __pycache__/
 **/resource-overlay*.zip
 **/sounds.epk
 **/inputs/
+# Pinned build inputs live in the repo (override the runtime ignores above).
+!/inputs/
+!/inputs/**

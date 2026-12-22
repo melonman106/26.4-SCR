@@ -1,9 +1,12 @@
 name: Build Eaglercraft 26.4 SRC
 
-# Makes an Eaglercraft 26.4 source project (SRC) from:
-#   - the official Minecraft 26.4.1 client JAR (Mojang)
+# Makes an Eaglercraft 26.4 source project (SRC) from the pinned files stored
+# in this repository:
+#   - the official Minecraft 26.4.1 and 26.2 client JARs (Mojang)
 #   - the existing Eaglercraft 26.2 u2 patcher and its pinned 26.2 inputs
-#   - the EPK assets inside the 26.4 offline client HTML
+#   - the 26.4 EPK assets (stored gzip-compressed under inputs/)
+# The build needs no network downloads for these files; every input is
+# verified against its pinned SHA-256/SHA-1 hash before use.
 #
 # The existing patcher only accepts the exact 26.2 client JAR. The port step
 # decompiles 26.4.1, three-way merges the 26.2 source patches onto it, exports
@@ -19,6 +22,7 @@ on:
       - ".github/workflows/build-26.4-src.yml"
       - "tools/**"
       - "patcher/**"
+      - "inputs/**"
 
 permissions:
   contents: read
@@ -28,23 +32,20 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  MC_26_4_URL: "https://piston-data.mojang.com/v1/objects/c51ee711a01fe08367403248f57ab6be85b372ac/client.jar"
   MC_26_4_SHA1: "c51ee711a01fe08367403248f57ab6be85b372ac"
   MC_26_4_SHA256: "32a48281531d930e37901a7dda4bfa945f4ad92cbd3bd00308bfcc63a52809a1"
-  MC_26_4_VERSION_JSON_URL: "https://piston-meta.mojang.com/v1/packages/2e78ccd27d8b41f8450ba452a9d47689ee544578/26.4.1.json"
   MC_26_4_VERSION_JSON_SHA1: "2e78ccd27d8b41f8450ba452a9d47689ee544578"
-  MC_26_2_URL: "https://piston-data.mojang.com/v1/objects/2dc72797acbc1b63fc16a11c4ac393605f453754/client.jar"
+  MC_26_4_VERSION_JSON_SHA256: "357e97fcea9159ae972397c8dcc6936b54725a203f9058f92cff145f87b4fcf2"
   MC_26_2_SHA256: "40896ee9f1e2bec3c934daac7e93d41e9e3d9c2f8ae0ca366d52ffbfd1afa290"
-  SETUP_KIT_URL: "https://eaglercraft-26-2-u1-cdn.u2471966200.workers.dev/Eaglercraft-26.2-u2-Setup.jar"
   SETUP_KIT_SHA256: "d8e7240fba804249eae5706a6641b3fbd783a4c09923d31d4ee4c6386a273587"
   BUNDLE_26_2_SHA256: "1d7de4b80e60e1dd8516ad658c644dacac51ea5e8e042fa50e4a935be8af8631"
   SKELETON_SHA256: "b4aaa8441cd90b77e9f3a9d687a00b29327b291233d605cf3b7bea5c0f573044"
   SOUNDS_EPK_SHA256: "94bc8bfcf4132c52c6d5f61f3f92e50532a6fad1f5bc901ee25a462db8ba4fc6"
   MUSIC_EPK_SHA256: "f01cdaf62a9686438998b11ffed5407a1b890e14960c63f71b57401d02216a4e"
-  EAGLER_26_4_FILE_PAGE: "https://www.mediafire.com/file/qa35hgcyic0n0rs/EaglercraftX_26.4_WASM-GC_Offline_Download.html/file"
-  EAGLER_26_4_HTML_SHA256: "5b8ded12a67ec05d154d40dc388bf4bef893cc1307bdea3726fe388266f12dd8"
-  EAGLER_TOOLS_URL: "https://raw.githubusercontent.com/lax1dude/eagler-binary-tools/main/EaglerBinaryTools.jar"
   EAGLER_TOOLS_SHA256: "b511e114967ae8302c851d2bab995f63c8d29706bc784dba83be0d8ff8df8b15"
+  ASSETS_EPK_GZ_SHA256: "1a63ef45775125b52ac4a3d1c1e30266346383731546f9c437a379e5443e49a3"
+  ASSETS_EPK_SHA256: "a312c2302e50e3cc9dd532df5416fbdfdf50a39a1482f0c180c1096939a22b9e"
+  LANG_EPK_SHA256: "20b74ccddfbc3eb1c406d93cc526e633a6338357de1d968848121aaf255b226b"
 
 jobs:
   build-src:
@@ -82,22 +83,25 @@ jobs:
           python3 --version
           df -h / /home/runner /tmp
 
-      - name: Download 26.2 and 26.4.1 client JARs
+      - name: Check vendored client JARs and version JSON
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p build-inputs
-          curl --fail --location --retry 5 --retry-all-errors "$MC_26_2_URL" -o build-inputs/client-26.2.jar
-          curl --fail --location --retry 5 --retry-all-errors "$MC_26_4_URL" -o build-inputs/client-26.4.jar
+          cp inputs/client-26.2.jar build-inputs/client-26.2.jar
+          cp inputs/client-26.4.jar build-inputs/client-26.4.jar
+          cp inputs/26.4.1.json build-inputs/26.4.1.json
           echo "${MC_26_2_SHA256}  build-inputs/client-26.2.jar" | sha256sum -c -
           echo "${MC_26_4_SHA256}  build-inputs/client-26.4.jar" | sha256sum -c -
           echo "${MC_26_4_SHA1}  build-inputs/client-26.4.jar" | sha1sum -c -
+          echo "${MC_26_4_VERSION_JSON_SHA256}  build-inputs/26.4.1.json" | sha256sum -c -
+          echo "${MC_26_4_VERSION_JSON_SHA1}  build-inputs/26.4.1.json" | sha1sum -c -
 
-      - name: Download and unpack 26.2 u2 Setup kit
+      - name: Unpack 26.2 u2 Setup kit from repository inputs
         shell: bash
         run: |
           set -euo pipefail
-          curl --fail --location --retry 5 --retry-all-errors "$SETUP_KIT_URL" -o build-inputs/u2-setup.jar
+          cp inputs/Eaglercraft-26.2-u2-Setup.jar build-inputs/u2-setup.jar
           echo "${SETUP_KIT_SHA256}  build-inputs/u2-setup.jar" | sha256sum -c -
           unzip -q -o build-inputs/u2-setup.jar portable-kit.zip -d build-inputs
           mkdir -p kit
@@ -107,19 +111,16 @@ jobs:
           echo "${SOUNDS_EPK_SHA256}  kit/inputs/sounds.epk" | sha256sum -c -
           echo "${MUSIC_EPK_SHA256}  kit/inputs/music.epk" | sha256sum -c -
 
-      - name: Download 26.4 offline HTML and extract 26.4 EPK
+      - name: Unpack 26.4 EPK asset inputs from repository
         shell: bash
         run: |
           set -euo pipefail
-          direct="$(curl -sL --max-time 60 -A 'Mozilla/5.0' "$EAGLER_26_4_FILE_PAGE" \
-            | grep -oE 'https://download[0-9]*\.mediafire\.com/[^"]+' | head -n 1 || true)"
-          if [ -z "$direct" ]; then
-            echo "::error::Could not resolve the MediaFire direct link for the 26.4 offline HTML"
-            exit 1
-          fi
-          curl --fail --location --retry 5 --retry-all-errors "$direct" -o build-inputs/eagler-26.4-offline.html
-          echo "${EAGLER_26_4_HTML_SHA256}  build-inputs/eagler-26.4-offline.html" | sha256sum -c -
-          python3 tools/extract_26_4_epk.py build-inputs/eagler-26.4-offline.html --out-dir build-inputs/26.4-epk
+          mkdir -p build-inputs/26.4-epk
+          echo "${ASSETS_EPK_GZ_SHA256}  inputs/26.4-epk/assets.epk.gz" | sha256sum -c -
+          gzip -dc inputs/26.4-epk/assets.epk.gz > build-inputs/26.4-epk/assets.epk
+          echo "${ASSETS_EPK_SHA256}  build-inputs/26.4-epk/assets.epk" | sha256sum -c -
+          echo "${LANG_EPK_SHA256}  inputs/26.4-epk/lang.tmp.epk" | sha256sum -c -
+          cp inputs/26.4-epk/lang.tmp.epk build-inputs/26.4-epk/lang.tmp.epk
 
       - name: Build 26.2 patcher CLI (pre-port)
         shell: bash
@@ -177,7 +178,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl --fail --location --retry 5 --retry-all-errors "$EAGLER_TOOLS_URL" -o build-inputs/EaglerBinaryTools.jar
+          cp inputs/EaglerBinaryTools.jar build-inputs/EaglerBinaryTools.jar
           echo "${EAGLER_TOOLS_SHA256}  build-inputs/EaglerBinaryTools.jar" | sha256sum -c -
           mkdir -p build/26.4-epk/assets-extracted
           "$JAVA_HOME_17_X64/bin/java" -Xmx2g -jar build-inputs/EaglerBinaryTools.jar \
@@ -231,8 +232,7 @@ jobs:
         run: |
           set -euo pipefail
           # The version.json inside client.jar lists no libraries; use the launcher version JSON.
-          curl --fail --location --retry 5 --retry-all-errors "$MC_26_4_VERSION_JSON_URL" -o build-inputs/26.4.1.json
-          echo "${MC_26_4_VERSION_JSON_SHA1}  build-inputs/26.4.1.json" | sha1sum -c -
+          echo "${MC_26_4_VERSION_JSON_SHA256}  build-inputs/26.4.1.json" | sha256sum -c -
           python3 tools/update_gradle_deps.py build-inputs/26.4.1.json project-26.4/game/build.gradle.kts
           sed -n '1,110p' project-26.4/game/build.gradle.kts
 
