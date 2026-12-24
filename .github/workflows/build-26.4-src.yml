@@ -29,7 +29,7 @@ permissions:
 
 concurrency:
   group: build-26.4-src
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 env:
   MC_26_4_SHA1: "c51ee711a01fe08367403248f57ab6be85b372ac"
