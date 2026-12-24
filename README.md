@@ -90,12 +90,13 @@ least 10 GiB of build memory plus memory for the system, and it expects the
 26.2 Setup kit sound inputs where the workflow puts them: `sounds.epk` in
 `target_teavm/build/web` and `target_teavm_wasm_gc/build/web`, and `music.epk`
 in `target_teavm/build/web`. Set `ORG_GRADLE_PROJECT_eaglerJavaRelease=25`, or
-the generated project defaults to Java 24 and the build fails. These commands
-match the workflow (the kit path is relative to the project folder):
+the generated project defaults to Java 24 and the build fails. The workflow uses
+TeaVM precise dependency analysis: the client build uses FULL optimization and
+the server worker uses ADVANCED optimization. These commands match the workflow
+(the kit path is relative to the project folder):
 
 ```sh
 export ORG_GRADLE_PROJECT_eaglerJavaRelease=25
-export EAGLER_FAST_ANALYSIS=1 EAGLER_SERVER_FAST_ANALYSIS=1
 export EAGLER_BUILD_CAP_MIB=13312 EAGLER_LINK_CAP_MIB=13312 EAGLER_LINK_HEAP_MIB=11264
 export EAGLER_SERVER_LINK_CAP_MIB=13312 EAGLER_SERVER_LINK_HEAP_MIB=11264 EAGLER_BUILD_XMX_MIB=11264
 mkdir -p target_teavm/build/web target_teavm_wasm_gc/build/web
