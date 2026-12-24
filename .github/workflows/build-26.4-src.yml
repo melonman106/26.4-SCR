@@ -332,8 +332,7 @@ jobs:
           mkdir -p ../release-26.4
           set +e
           node wasm-toolchain/build-single-html.js \
-            --output ../release-26.4/eaglercraft-26.4-src.html \
-            --music-pack-output ../release-26.4/eaglercraft-26.4-music-resource-pack.zip 2>&1 | tee ../html-build.log
+            --output ../release-26.4/eaglercraft-26.4-src.html 2>&1 | tee ../html-build.log
           rc=${PIPESTATUS[0]}
           set -e
           if [ "$rc" -ne 0 ]; then

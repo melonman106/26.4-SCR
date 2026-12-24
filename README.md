@@ -59,8 +59,7 @@ file), or run the workflow by hand from the Actions tab.
 The workflow uses Java 17 for source extraction, Java 25 for compilation and
 Node 24 for packaging. It writes these artifacts:
 
-- `eaglercraft-26.4-standalone`: `eaglercraft-26.4-src.html` and
-  `eaglercraft-26.4-music-resource-pack.zip`.
+- `eaglercraft-26.4-standalone`: `eaglercraft-26.4-src.html` with music built in.
 - `eaglercraft-26.4-src`: the generated source project and the port report.
 - `eaglercraft-26.4-compile-log`: compile and content-check logs.
 - `eaglercraft-26.4-html-log`: standalone HTML build log.
@@ -107,8 +106,8 @@ node wasm-toolchain/build-single-html.js --output eaglercraft-26.4-src.html
 ```
 
 This runs the same builder as the CI workflow and writes one standalone HTML
-file. Add `--music-pack-output eaglercraft-26.4-music-resource-pack.zip` to
-also write the optional music resource pack. Run
+file with music built in. Add `--without-music` to leave music out and write the
+optional music resource pack instead. Run
 `node wasm-toolchain/build-single-html.js --help` for all options. The build
 leaves the multi-file website in `target_teavm_wasm_gc/build/web`.
 
