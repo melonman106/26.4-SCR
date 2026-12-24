@@ -318,6 +318,8 @@ jobs:
           EAGLER_SERVER_LINK_CAP_MIB: "13312"
           EAGLER_SERVER_LINK_HEAP_MIB: "11264"
           EAGLER_BUILD_XMX_MIB: "11264"
+          EAGLER_FAST_ANALYSIS: "1"
+          EAGLER_SERVER_FAST_ANALYSIS: "1"
           ORG_GRADLE_PROJECT_eaglerJavaRelease: "25"
         run: |
           set -euo pipefail
