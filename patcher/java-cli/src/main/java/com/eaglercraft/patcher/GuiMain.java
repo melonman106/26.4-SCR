@@ -117,10 +117,10 @@ public final class GuiMain {
     private final JPanel wispcraftScriptPanel = new JPanel(new GridBagLayout());
     private final JPanel audioPreparationPanel = new JPanel();
     private final JCheckBox includeWispcraft = new JCheckBox("Use local Wispcraft script");
-    private final JCheckBox embedMusicInHtml = new JCheckBox("Embed music in the HTML (larger file)");
+    private final JCheckBox embedMusicInHtml = new JCheckBox("Also write optional music resource-pack ZIP");
     private final JCheckBox reuseExistingProject = new JCheckBox("Reuse existing patched project");
     private final JLabel musicHelp = new JLabel(
-            "Default: create a sibling resource-pack ZIP; import it in Minecraft's Resource Packs menu.");
+            "Music is built into the HTML. Check this box to also write an optional resource-pack ZIP.");
     private final JLabel iwaKeyInfo = new JLabel(" ");
     private final Map<String, JTextField> fields = new LinkedHashMap<>();
     private final Map<String, Boolean> toolVersionCache = new LinkedHashMap<>();
@@ -375,7 +375,7 @@ public final class GuiMain {
                 GridBagConstraints.HORIZONTAL);
         musicChoice.gridwidth = 3;
         standaloneFields.add(embedMusicInHtml, musicChoice);
-        musicHelp.setText("Default: create a sibling resource-pack ZIP; import it in Minecraft's Resource Packs menu.");
+        musicHelp.setText("Music is built into the HTML. Check this box to also write an optional resource-pack ZIP.");
         GridBagConstraints musicHelpConstraints = constraints(0, standaloneFields.getComponentCount(), 1.0,
                 GridBagConstraints.HORIZONTAL);
         musicHelpConstraints.gridwidth = 3;
@@ -1320,8 +1320,8 @@ public final class GuiMain {
             message = "Music files are missing. Reinstall the complete Setup JAR into a new folder.";
         } else if (standalone && includeWispcraft.isSelected() && !validWispcraftScript()) {
             message = "Choose the local compiled Wispcraft dist/index.js file in Optional mod.";
-        } else if (standalone && !embedMusicInHtml.isSelected() && musicPackOutputExists()) {
-            message = "The sibling music resource-pack ZIP already exists. Choose another HTML filename.";
+        } else if (standalone && embedMusicInHtml.isSelected() && musicPackOutputExists()) {
+            message = "The optional music resource-pack ZIP already exists. Choose another HTML filename.";
         } else if (standalone && !usableOutput("standaloneOutput", false)) {
             message = "Choose another HTML filename.";
         } else if (iwa && (!usableOutput("iwaOutput", false)
@@ -1371,7 +1371,7 @@ public final class GuiMain {
         if (!usableProjectOutput()) return false;
         if (BUILD_STANDALONE.equals(mode.getSelectedItem())) {
             return usableOutput("standaloneOutput", false)
-                    && (embedMusicInHtml.isSelected() || !musicPackOutputExists());
+                    && (!embedMusicInHtml.isSelected() || !musicPackOutputExists());
         }
         if (BUILD_IWA.equals(mode.getSelectedItem())) {
             return usableOutput("iwaOutput", false)
@@ -2385,7 +2385,7 @@ public final class GuiMain {
             if (standalone) {
                 requireOutput("standaloneOutput", "standalone HTML output", false);
                 if (includeWispcraft.isSelected()) requireWispcraftScript();
-                if (!embedMusicInHtml.isSelected()) requireMusicPackOutputAvailable();
+                if (embedMusicInHtml.isSelected()) requireMusicPackOutputAvailable();
             }
             if (iwa) {
                 requireOutput("iwaOutput", "signed IWA output", false);
@@ -2524,7 +2524,7 @@ public final class GuiMain {
             if (standalone && includeWispcraft.isSelected()) {
                 requireWispcraftScript();
             }
-            if (standalone && !embedMusicInHtml.isSelected()) {
+            if (standalone && embedMusicInHtml.isSelected()) {
                 requireMusicPackOutputAvailable();
             }
         }
@@ -2549,7 +2549,7 @@ public final class GuiMain {
     }
 
     private static List<String> buildCommandArguments(boolean standalone, boolean iwa, boolean reuseProject,
-            boolean useWispcraft, boolean embedMusic, Map<String, String> values) {
+            boolean useWispcraft, boolean writeMusicPack, Map<String, String> values) {
         List<String> command = new ArrayList<>();
         command.add(standalone ? "build-standalone" : iwa ? "build-iwa" : "create-dev");
         if (standalone && reuseProject) command.add("--reuse-project");
@@ -2574,10 +2574,10 @@ public final class GuiMain {
             addLiteralArgument(command, "--expected-music-epk-sha256", values.get("musicSha"));
             if (standalone) {
                 addPathArgument(command, "--standalone-output", values.get("standaloneOutput"));
-                if (embedMusic) {
-                    command.add("--with-music");
-                } else {
+                if (writeMusicPack) {
                     addPathArgument(command, "--music-pack-output", values.get("musicPackOutput"));
+                } else {
+                    command.add("--with-music");
                 }
                 if (useWispcraft) {
                     addPathArgument(command, "--wispcraft-script", values.get("wispcraftScript"));
@@ -3513,7 +3513,7 @@ public final class GuiMain {
         assertOptionAbsent(source, "--expected-music-epk-sha256");
         assertOptionAbsent(source, "--reuse-project");
 
-        List<String> externalMusic = buildCommandArguments(true, false, false, true, false, values);
+        List<String> externalMusic = buildCommandArguments(true, false, false, true, true, values);
         if (!"build-standalone".equals(externalMusic.get(0))) {
             throw new IllegalStateException("standalone command mode is invalid");
         }
@@ -3536,7 +3536,7 @@ public final class GuiMain {
             throw new IllegalStateException("standalone project reuse option is missing");
         }
 
-        List<String> embeddedMusic = buildCommandArguments(true, false, false, false, true, values);
+        List<String> embeddedMusic = buildCommandArguments(true, false, false, false, false, values);
         if (!embeddedMusic.contains("--with-music")) {
             throw new IllegalStateException("embedded music option is missing from the standalone command");
         }

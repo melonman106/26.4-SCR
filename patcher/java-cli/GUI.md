@@ -29,9 +29,9 @@ Choose an output:
 3. Isolated Web App runs `build-iwa`. It builds the patched client and signs a
    local `.swbn` from that same build. The mode exposes the IWA output and
    signing-key paths; keep the private key to preserve the app identity for
-   later builds. An optional HTML path creates a browser-test HTML and its
-   music resource-pack ZIP from the same compile. The IWA mode does not accept
-   the optional Wispcraft script or standalone music options.
+   later builds. An optional HTML path creates a browser-test HTML with built-in
+   music and an optional music resource-pack ZIP from the same compile. The IWA
+   mode does not accept the optional Wispcraft script or standalone music options.
 
 The GUI converts file inputs to absolute paths before passing them to the CLI;
 it passes SHA-256 values unchanged. It checks that required files exist and
@@ -73,11 +73,12 @@ Allow about 30 minutes on a reasonably capable PC, based on the maintainer's
 experience. Slower hardware, dependency downloads, and memory pressure can add
 time. The GUI shows elapsed time, not a countdown.
 
-In Standalone mode, the smaller output creates a music resource-pack ZIP beside
-the HTML. Import the ZIP through the game's resource-pack screen; the HTML
-does not load a sibling ZIP automatically. The larger output embeds music.
-Advanced options can inject a locally supplied Wispcraft `dist/index.js` into
-the HTML. No Wispcraft script is included or downloaded.
+In Standalone mode, music is built into the HTML by default. Check "Also write
+optional music resource-pack ZIP" in Advanced to also write a ZIP beside the
+HTML. Import that ZIP through the game's resource-pack screen; the HTML does
+not load a sibling ZIP automatically. Advanced options can inject a locally
+supplied Wispcraft `dist/index.js` into the HTML. No Wispcraft script is
+included or downloaded.
 
 The IWA is a local Signed Web Bundle for Chrome's Isolated Web App installation
 flow. It is not an executable or hosted download. See `iwa/README.md`

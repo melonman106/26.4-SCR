@@ -453,9 +453,9 @@ final class ProjectReuse {
             ## Build the normal HTML
 
             Use Standalone HTML in the patcher. It supplies the tool paths, checked inputs
-            and memory limits. Advanced settings let you embed music in the HTML. Otherwise,
-            the build writes an optional music resource-pack ZIP beside it; import that ZIP
-            through Minecraft's Resource Packs menu.
+            and memory limits. Music is built into the HTML by default. Check "Also write
+            optional music resource-pack ZIP" in Advanced to also write a music resource-pack
+            ZIP beside it; import that ZIP through Minecraft's Resource Packs menu.
 
             The CLI equivalent is `build-standalone ... --output <this-folder> --reuse-project`
             with the required input and output arguments. Run
